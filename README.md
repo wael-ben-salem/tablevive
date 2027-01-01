@@ -4,10 +4,10 @@ Application de salle pour restaurant : plus personne n'est oublié à table.
 
 - **Salle** : vue 3D animée, vue de la caméra, plan vu de dessus. Vert : libre. Rouge : occupée. Orange : à débarrasser.
 - **Mon restaurant** : éditeur 3D. On place tables, murs, bar, plantes, entrée et caméra, puis on ouvre le service. L'éditeur signale les tables inaccessibles, trop serrées ou hors du champ de la caméra.
-- **Serveur** : ce qui est urgent d'abord, « Je m'en occupe », « C'est fait ».
-- **Client** : un QR code par table pour appeler, demander l'eau, le pain ou l'addition (carte ou espèces, partagée ou non).
-- **Accueil** : file d'attente, temps estimé, table gardée 10 minutes.
-- **Patron** : ventes comparées aux heures travaillées, attente moyenne, retards.
+- **Serveur** : ce qui est urgent d'abord, « Je m'en occupe », « C'est fait ». Annonces vocales au choix, appareil par appareil.
+- **Client** : un QR code par table pour appeler, demander l'eau, le pain ou l'addition (carte ou espèces, partagée ou non). Il donne son avis avant de partir : s'il est déçu, l'équipe est prévenue tout de suite.
+- **Accueil** : file d'attente, temps estimé, table gardée 10 minutes. Le client s'inscrit seul par QR code et suit sa place en direct, ou reçoit un SMS. Les réservations passent en tête de file 20 minutes avant l'heure.
+- **Patron** : ventes comparées aux heures travaillées, attente moyenne, retards, avis, tables les plus oubliées, film du service.
 
 ## Démarrer
 
@@ -45,6 +45,7 @@ src/domain/    règles du service, sans React ni réseau
   layout.ts      plan du restaurant et modèles
   paths.ts       circulation entre les tables
   checks.ts      vérifications du plan et champ de la caméra
+  phone.ts       numéros de mobile et alphabet des SMS
   access.ts      ce qu'un client a le droit de voir et de faire
 src/store/     état partagé de l'application et de l'éditeur
 src/services/  sauvegarde, son, base de claude.ai
@@ -56,6 +57,16 @@ tests/         tests
 ```
 
 Le navigateur et le serveur utilisent le même moteur (`src/domain/engine.ts`). Sans serveur, l'application tourne seule dans le navigateur.
+
+## Envoyer de vrais SMS
+
+1. Créez un compte sur [Brevo](https://www.brevo.com), achetez des crédits SMS et créez une clé API.
+2. Dans `.env`, remplissez `BREVO_API_KEY` et `SMS_SENDER`, puis relancez `npm start`.
+3. À l'accueil, un champ « Mobile » apparaît. Le client reçoit un seul SMS, quand sa table est prête.
+
+`SMS_TEST=1` écrit les SMS dans la console sans rien envoyer. `SMS_MAX_PER_DAY` limite la dépense. La clé ne doit jamais être mise sur GitHub : `.env` est ignoré par git.
+
+Le numéro reste dans la mémoire du serveur et il est effacé après l'envoi. Il n'est ni enregistré ni affiché. Si l'envoi échoue, l'équipe est prévenue pour appeler le groupe de vive voix.
 
 ## Brancher la caméra
 
@@ -74,7 +85,7 @@ curl -X POST http://localhost:8787/api/detections \
 
 ## Ce qui n'existe pas encore
 
-- L'envoi de vrais SMS : le message est seulement affiché.
+- Les SMS ont été essayés avec un faux service, pas encore avec un vrai compte Brevo.
 - L'application pour montre : c'est un aperçu.
 - La lecture d'une vraie caméra : l'entrée est prête, le programme de détection est à brancher.
 - Des comptes par serveur : toute l'équipe partage un code.

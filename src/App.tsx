@@ -7,6 +7,7 @@ import FloorPage from './pages/FloorPage';
 import EditorPage from './pages/EditorPage';
 import ServerPage from './pages/ServerPage';
 import { GuestPage, QrPage } from './pages/GuestPage';
+import LinePage from './pages/LinePage';
 import QueuePage from './pages/QueuePage';
 import OwnerPage from './pages/OwnerPage';
 import SettingsPage from './pages/SettingsPage';
@@ -15,17 +16,18 @@ const ROUTES = ['salle', 'mon-restaurant', 'serveur', 'client', 'accueil', 'patr
 type Route = (typeof ROUTES)[number];
 const NAMES: Record<Route, string> = { salle: 'Salle', 'mon-restaurant': 'Mon restaurant', serveur: 'Serveur', client: 'Client', accueil: 'Accueil', patron: 'Patron', reglages: 'Réglages' };
 const PAGES: Record<Route, () => React.ReactNode> = { salle: FloorPage, 'mon-restaurant': EditorPage, serveur: ServerPage, client: QrPage, accueil: QueuePage, patron: OwnerPage, reglages: SettingsPage };
-function read(): { route: Route; table: number | null } {
+function read(): { route: Route; table: number | null; line: boolean } {
   const h = location.hash.slice(1), m = /^table-(\d+)$/.exec(h);
-  return { table: m ? Number(m[1]) : null, route: ROUTES.find((r) => r === h) ?? 'salle' };
+  return { line: h === 'file', table: m ? Number(m[1]) : null, route: ROUTES.find((r) => r === h) ?? 'salle' };
 }
 export default function App() {
-  const [{ route, table }, go] = useState(read), nav = useRef<HTMLDivElement>(null), ready = useRestaurant((s) => s.mode !== 'server' || s.state.layout != null);
+  const [{ route, table, line }, go] = useState(read), nav = useRef<HTMLDivElement>(null), ready = useRestaurant((s) => s.mode !== 'server' || s.state.layout != null);
   const count = useRestaurant((s) => tasks(s.state, CALL_LABEL).filter((t) => t.rank < 2).length), queue = useRestaurant((s) => s.state.queue.length);
   useEffect(() => { const f = () => { go(read()); scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => { const a = nav.current?.querySelector<HTMLElement>('[aria-current]'); if (a) nav.current!.scrollLeft = a.offsetLeft - 40; }, [route]);
   if (!ready) return null;
   if (table != null) return <main className="w solo"><GuestPage id={table} solo /></main>;
+  if (line) return <main className="w solo"><LinePage /></main>;
   const Page = PAGES[route];
   return <><Header /><nav><div className="w" ref={nav}>{ROUTES.map((r) => <a key={r} href={'#' + r} aria-current={r === route ? 'page' : undefined}>{NAMES[r]}{r === 'serveur' && count > 0 && <> <b>{count}</b></>}{r === 'accueil' && queue > 0 && <> ({queue})</>}</a>)}</div></nav><Toasts /><main className="w"><Page /></main><PinGate /></>;
 }

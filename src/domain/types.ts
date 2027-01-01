@@ -2,6 +2,7 @@ import type { Layout } from './layout';
 
 export type TableStatus = 'free' | 'busy' | 'dirty';
 export type CallKind = 'serveur' | 'addition' | 'eau' | 'pain';
+export type Mood = 'good' | 'ok' | 'bad';
 export interface Call { kind: CallKind; at: number; byGuest: boolean; pay?: 'carte' | 'especes'; split?: number }
 
 /** Toutes les heures sont en secondes depuis minuit, sur l'horloge du service. */
@@ -19,15 +20,32 @@ export interface Table {
   nextAt: number | null;
   /** La caméra hésite : à vérifier par un humain. */
   check: boolean;
+  /** Avis donné avant le départ, une fois par groupe. */
+  mood: Mood | null;
+  /** Client déçu : quelqu'un doit aller le voir. */
+  unhappy: boolean;
 }
-export interface Party { id: number; name: string; size: number; at: number; status: 'waiting' | 'notified' | 'absent'; table: number | null; notifiedAt: number; seatAt: number }
+export interface Party { id: number; name: string; size: number; at: number; status: 'waiting' | 'notified' | 'absent'; table: number | null; notifiedAt: number; seatAt: number;
+  /** Jeton secret du téléphone qui s'est inscrit, ou de la saisie à l'accueil. */
+  code: string;
+  /** Le client a répondu « J'arrive ». */
+  coming: boolean;
+  sms: 'none' | 'planned' | 'sent' | 'failed';
+  /** Heure réservée, pour une réservation. */
+  booked: number | null;
+}
+export interface Booking { id: number; name: string; size: number; at: number }
+export interface Frame { at: number; cells: string }
 export interface Settings { delay: number; escalate: number; mealMinutes: [number, number, number]; currency: string; ticket: number; sound: boolean; rush: 'calme' | 'normal' | 'rush' }
-export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[] }
+export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[]; moods: Record<Mood, number>; byTable: Record<number, { n: number; wait: number; late: number }> }
 export interface LogLine { at: number; text: string }
 export interface Message { at: number; to: string; text: string }
 export interface State {
   now: number; speed: number; auto: boolean; demo: boolean; opening: boolean;
   layout: Layout; tables: Table[]; queue: Party[]; log: LogLine[]; messages: Message[];
+  bookings: Booking[];
+  /** Une image du service toutes les deux minutes, une lettre par table. */
+  history: Frame[];
   seq: number; nextArrival: number; stats: Stats; settings: Settings; week: [sales: number, hours: number][];
 }
 export interface Reading { id: number; guests: number; plates?: number; confidence?: number }
@@ -37,7 +55,11 @@ export type Action =
   | { type: 'claim'; table: number; by: string }
   | { type: 'phase'; table: number; phase: number }
   | { type: 'call'; table: number; kind: CallKind; pay?: 'carte' | 'especes'; split?: number; auto?: boolean }
-  | { type: 'queueAdd'; name: string; size: number }
+  | { type: 'feedback'; table: number; mood: Mood }
+  | { type: 'queueAdd'; name: string; size: number; code?: string }
+  | { type: 'queueLeave' | 'coming'; code: string }
+  | { type: 'bookingAdd'; name: string; size: number; at: number }
+  | { type: 'bookingRemove'; booking: number }
   | { type: 'queueSeat' | 'queueRemove'; party: number; auto?: boolean }
   | { type: 'speed'; value: number }
   | { type: 'auto'; value: boolean }

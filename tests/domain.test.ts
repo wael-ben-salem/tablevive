@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { Engine, newState, READS } from '../src/domain/engine';
+import { describe, expect, it, vi } from 'vitest';
+import { Engine, newState, READS, upgrade } from '../src/domain/engine';
 import { cleanLayout, TEMPLATES, type Layout } from '../src/domain/layout';
 import { Walkway } from '../src/domain/paths';
 import { cameraSees, problems } from '../src/domain/checks';
-import { secondsLeft, tasks, waits } from '../src/domain/estimate';
-import { guestMay, guestView, parseAction } from '../src/domain/access';
+import { forgotten, lineView, secondsLeft, tasks, waits } from '../src/domain/estimate';
+import { guestMay, guestView, lineMay, parseAction } from '../src/domain/access';
+import { toE164, toGsm } from '../src/domain/phone';
 import { CALL_LABEL, type Notice } from '../src/domain/types';
 
 const seeded = (s = 7) => () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -63,6 +64,27 @@ describe('plan', () => {
   });
   it('nettoie un plan importé', () => { expect(cleanLayout({ a: 1 })).toBeNull(); const x = cleanLayout({ w: 999, tables: [{ id: 1, x: 'a', seats: 3 }, { id: 1 }], items: [{ kind: 'bombe' }] })!; expect(x.w).toBe(40); expect(x.tables.map((t) => t.id)).toEqual([1, 2]); expect(x.items).toEqual([]); });
   it('garde les clients quand le plan change pendant le service', () => { const { e, t } = manual(); e.dispatch({ type: 'seat', table: 2, guests: 4 }); e.dispatch({ type: 'layout', layout: { ...TEMPLATES.bistrot, tables: TEMPLATES.bistrot.tables.slice(0, 3) } }); expect(e.state.tables).toHaveLength(3); expect(t(2).guests).toBe(4); });
+});
+describe('réservations et file à distance', () => {
+  it('garde une table 20 minutes avant, jusqu\'à 15 minutes après l\'heure', () => {
+    const { e } = manual(), at = e.state.now + 3600; e.dispatch({ type: 'bookingAdd', name: 'Nora', size: 4, at }); e.tick(2390); expect(e.state.queue).toHaveLength(0); e.tick(20);
+    expect(e.state.queue[0]).toMatchObject({ status: 'notified', booked: at }); e.tick(1200 + 880); expect(e.state.queue[0].status).toBe('notified'); e.tick(40); expect(e.state.queue[0].status).toBe('absent');
+  });
+  it('place une réservation après minuit le lendemain', () => { const { e } = manual(); e.dispatch({ type: 'bookingAdd', name: 'A', size: 2, at: 1800 }); expect(e.state.bookings[0].at).toBe(86400 + 1800); e.state.demo = false; e.dispatch({ type: 'reset' }); expect(e.state.bookings).toHaveLength(1); });
+  it('donne au téléphone sa place, et seulement la sienne', () => {
+    const { e } = manual(), ready = vi.fn(); e.onReady = ready; for (const t of e.state.tables) e.dispatch({ type: 'seat', table: t.id, guests: 1 });
+    e.dispatch({ type: 'queueAdd', name: 'A', size: 2, code: 'a'.repeat(12) }); e.dispatch({ type: 'queueAdd', name: 'B', size: 2, code: 'b'.repeat(12) }); e.dispatch({ type: 'queueAdd', name: 'B2', size: 2, code: 'b'.repeat(12) });
+    expect(e.state.queue).toHaveLength(2); expect(lineView(e.state, 'b'.repeat(12))).toMatchObject({ ahead: 1, party: { name: 'B' } }); expect(lineView(e.state, 'z').party).toBeNull();
+    e.tick(60); e.dispatch({ type: 'leave', table: 1 }); e.dispatch({ type: 'clean', table: 1 }); expect(ready).toHaveBeenCalledTimes(1); e.tick(5); expect(ready).toHaveBeenCalledTimes(1);
+    e.dispatch({ type: 'coming', code: 'a'.repeat(12) }); expect(e.state.queue[0].coming).toBe(true); expect(lineMay({ type: 'queueLeave', code: 'x' }, 'y')).toBe(false); expect(lineMay({ type: 'reset' }, 'y')).toBe(false);
+  });
+});
+describe('avis, mémoire du service et SMS', () => {
+  it('envoie quelqu\'un voir un client déçu, un seul avis par groupe', () => { const { e, t, notes } = manual(); e.dispatch({ type: 'seat', table: 2, guests: 2 }); e.dispatch({ type: 'visit', table: 2 }); e.dispatch({ type: 'feedback', table: 2, mood: 'bad' }); e.dispatch({ type: 'feedback', table: 2, mood: 'good' }); expect(e.state.stats.moods).toEqual({ good: 0, ok: 0, bad: 1 }); expect(notes.at(-1)?.level).toBe('alert'); expect(tasks(e.state, CALL_LABEL)[0].text).toContain('déçu'); e.dispatch({ type: 'visit', table: 2 }); expect(t(2).unhappy).toBe(false); });
+  it('classe les tables oubliées et garde un film borné', () => { const { e } = manual(); for (const [id, w] of [[1, 60], [2, 400]]) { e.dispatch({ type: 'seat', table: id, guests: 2 }); e.tick(w); e.dispatch({ type: 'visit', table: id }); } expect(forgotten(e.state).map((x) => [x.id, x.late])).toEqual([[2, 1], [1, 0]]); e.tick(50000); expect(e.state.history.length).toBe(300); expect(e.state.history[0].cells).toHaveLength(12); });
+  it('complète un état d\'une ancienne version', () => { const old = JSON.parse(JSON.stringify(newState())); delete old.bookings; delete old.history; delete old.stats.byTable; delete old.stats.moods; for (const t of old.tables) delete t.mood; const e = new Engine(upgrade(old)); e.dispatch({ type: 'seat', table: 1, guests: 1 }); e.dispatch({ type: 'visit', table: 1 }); e.tick(300); expect(forgotten(e.state).some((x) => x.id === 1)).toBe(true); expect(e.state.history.length).toBeGreaterThan(1); });
+  it('lit les numéros français et refuse les fixes', () => { expect(toE164('06 12 34 56 78')).toBe('+33612345678'); expect(toE164('0033 6 12 34 56 78')).toBe('+33612345678'); expect(toE164('+33 (0)7 12 34 56 78')).toBe('+33712345678'); expect(toE164('+21620123456')).toBe('+21620123456'); for (const x of ['01 42 00 00 00', '0612', 'abc', '']) expect(toE164(x)).toBeNull(); });
+  it('reste dans l\'alphabet SMS', () => { expect(toGsm('Chez Zoë, prête à l’étage')).toBe("Chez Zoe, prete à l'étage"); });
 });
 describe('droits du client', () => {
   it('limite le client à sa table', () => { expect(guestMay({ type: 'call', table: 4, kind: 'eau' }, 4)).toBe(true); expect(guestMay({ type: 'call', table: 5, kind: 'eau' }, 4)).toBe(false); expect(guestMay({ type: 'leave', table: 4 }, 4)).toBe(false); const v = guestView(newState(), 4); expect(v.tables.map((t) => t.id)).toEqual([4]); expect(v.week).toEqual([]); });

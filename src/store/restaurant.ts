@@ -1,11 +1,11 @@
 import { create } from 'zustand';
-import { Engine, newState } from '../domain/engine';
+import { Engine, newCode, newState, upgrade } from '../domain/engine';
 import { parseAction } from '../domain/access';
-import { isLate } from '../domain/estimate';
+import { isLate, lineView, type LineView } from '../domain/estimate';
 import type { Action, Notice, State } from '../domain/types';
 import { onClaude, openDb, type Db, type Snap } from '../services/claude';
 import { loadLocal, parseSaved, saveLocal, session, type Saved } from '../services/storage';
-import { ring } from '../services/sound';
+import { ring, say } from '../services/sound';
 
 /**
  * Où vit le service :
@@ -16,27 +16,33 @@ import { ring } from '../services/sound';
  */
 export type Mode = 'local' | 'server' | 'host' | 'follower';
 interface Toast extends Notice { id: number }
-interface Store { state: State; canUndo: boolean; mode: Mode; link: 'ok' | 'lost'; askPin: '' | 'ask' | 'wrong'; canShare: boolean; toasts: Toast[] }
+interface Store { state: State; canUndo: boolean; mode: Mode; link: 'ok' | 'lost'; askPin: '' | 'ask' | 'wrong'; canShare: boolean; toasts: Toast[]; sms: 'off' | 'test' | 'on'; line: LineView | null }
 
 /** `#table-4` ouvre la page du client, seule, sans les écrans de l'équipe. */
 export const guestTable = () => { const m = /^#table-(\d+)$/.exec(location.hash); return m ? Number(m[1]) : null; };
+export const inLine = () => location.hash === '#file';
+/** Pages ouvertes par un client : ni sons, ni messages de l'équipe. */
+const guest = () => guestTable() != null || inLine();
+/** Jeton gardé sur ce téléphone, pour retrouver sa place après un rechargement. */
+let code: string | null = null;
+export function lineCode() { const K = 'suivi-tables/place'; if (!code) try { code = localStorage.getItem(K); } catch { /* mémoire seule */ } if (!code) { code = newCode(); try { localStorage.setItem(K, code); } catch { /* mémoire seule */ } } return code; }
 
 const saved = loadLocal();
 const engine = new Engine(restore(newState(saved?.layout), saved));
-export const useRestaurant = create<Store>(() => ({ state: engine.state, canUndo: false, mode: 'local', link: 'ok', askPin: '', canShare: false, toasts: [] }));
+export const useRestaurant = create<Store>(() => ({ state: engine.state, canUndo: false, mode: 'local', link: 'ok', askPin: '', canShare: false, toasts: [], sms: 'off', line: null }));
 const set = useRestaurant.setState, mode = () => useRestaurant.getState().mode;
 /** Lecture directe pour la scène 3D, à chaque image, sans passer par React. */
 export const live = () => engine.state;
 
 function restore(s: State, d: Saved | null): State { if (d?.settings) s.settings = { ...s.settings, ...d.settings }; if (d?.week) s.week = d.week; return s; }
-function show() { set({ state: { ...engine.state }, canUndo: engine.canUndo }); }
+function show() { set({ state: { ...engine.state }, canUndo: engine.canUndo, ...(inLine() && { line: lineView(engine.state, lineCode()) }) }); }
 let tid = 0;
 export function toast(text: string, level: Notice['level'] = 'info') {
-  if (guestTable() != null) return;
+  if (guest()) return;
   const t = { id: ++tid, text, level }; set((s) => ({ toasts: [...s.toasts.slice(-1), t] }));
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((x) => x !== t) })), 5000);
 }
-engine.onNotice = (n) => { toast(n.text, n.level); if (engine.state.settings.sound && guestTable() == null) ring(n.level === 'alert'); };
+engine.onNotice = (n) => { toast(n.text, n.level); if (guest()) return; if (engine.state.settings.sound) ring(n.level === 'alert'); say(n.text); };
 
 /* ---------- Sauvegarde du restaurant ---------- */
 let db: Db | null = null, dbReady = false, saveTimer: ReturnType<typeof setTimeout> | undefined, lastSaved = '';
@@ -64,21 +70,22 @@ function beat() {
     const sig = () => engine.state.log[0]?.at + engine.state.tables.map((t) => t.status + t.phase + !!t.call + t.heldFor + t.escalated).join() + engine.state.queue.length, was = sig();
     engine.tick(dt); if (sig() !== was || (mode() === 'host' && Date.now() - lastPublish > 25000)) publish();
   } else { engine.state.now += dt; if (mode() === 'follower' && Date.now() - lastHeard > 90000) set({ link: 'lost' }); }
-  show();
+  if (mode() === 'server' && inLine()) { const l = useRestaurant.getState().line; if (l) set({ line: { ...l, now: l.now + dt } }); } else show();
 }
 
 /* ---------- Serveur Node ---------- */
 let ws: WebSocket | null = null;
 export async function joinServer(pin?: string) {
   const table = guestTable(); if (pin) session.set('pin', pin); const code = pin ?? session.get('pin');
-  if (table == null && !code) { set({ askPin: 'ask' }); return; }
+  if (!guest() && !code) { set({ askPin: 'ask' }); return; }
   ws?.close(); const s = (ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
-  s.onopen = () => s.send(JSON.stringify(table != null ? { hello: 'guest', table } : { hello: 'staff', pin: code }));
+  s.onopen = () => s.send(JSON.stringify(inLine() ? { hello: 'line', code: lineCode() } : table != null ? { hello: 'guest', table } : { hello: 'staff', pin: code }));
   s.onmessage = (e) => {
-    const m = JSON.parse(e.data) as { state?: State; canUndo?: boolean; notice?: Notice; refused?: boolean };
+    const m = JSON.parse(e.data) as { state?: State; line?: LineView; sms?: Store['sms']; canUndo?: boolean; notice?: Notice; refused?: boolean };
     if (m.refused) { session.set('pin', null); s.onclose = null; s.close(); set({ askPin: 'wrong' }); return; }
-    if (m.notice) { toast(m.notice.text, m.notice.level); if (engine.state.settings.sound && table == null) ring(m.notice.level === 'alert'); }
-    if (m.state) { engine.state = m.state; set({ state: m.state, canUndo: !!m.canUndo, mode: 'server', link: 'ok', askPin: '' }); }
+    if (m.notice) engine.onNotice(m.notice);
+    if (m.line) { set({ line: m.line, mode: 'server', link: 'ok', askPin: '' }); return; }
+    if (m.state) { engine.state = m.state; set({ state: m.state, canUndo: !!m.canUndo, sms: m.sms ?? 'off', mode: 'server', link: 'ok', askPin: '' }); }
   };
   s.onclose = () => { if (ws !== s) return; set({ link: 'lost' }); setTimeout(() => { if (ws === s) void joinServer(); }, 2000); };
 }
@@ -111,7 +118,7 @@ function heard(s: Snap) {
   if (s.metadata.fromCache || !s.exists || mode() === 'host') return; const d = s.data()!;
   if (!d.on) { if (mode() === 'follower') { set({ mode: 'local' }); toast('Le poste principal a arrêté le direct.'); } return; }
   if (Date.now() - Number(d.rt) > 90000 || quit === d.host) return;
-  let n: State; try { n = JSON.parse(String(d.json)); } catch { return; }
+  let n: State; try { n = upgrade(JSON.parse(String(d.json))); } catch { return; }
   engine.state = n; if (d.host === session.get(HOST) && mode() === 'local') { startHost(String(d.host)); return; }
   n.now += Math.min(60, Math.max(0, (Date.now() - Number(d.rt)) / 1000)) * n.speed;
   const first = mode() === 'local'; lastHeard = Date.now(); set({ mode: 'follower', link: 'ok' }); show(); if (first) toast('Connecté à la salle en direct.');
@@ -137,6 +144,6 @@ async function connect() {
   } catch { /* on garde la copie de l'appareil */ }
 }
 export function start() {
-  const hot = window.claude?.hot, go = (d: unknown) => { const s = (d as { state?: State } | null)?.state; if (s?.tables && s.layout) engine.state = s; show(); last = performance.now(); setInterval(beat, 250); void connect(); };
+  const hot = window.claude?.hot, go = (d: unknown) => { const s = (d as { state?: State } | null)?.state; if (s?.tables && s.layout) engine.state = upgrade(s); show(); last = performance.now(); setInterval(beat, 250); void connect(); };
   hot?.snapshot?.(() => ({ state: engine.state })); if (hot?.ready) hot.ready(go); else go(hot?.data);
 }

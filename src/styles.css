@@ -108,3 +108,6 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1.5px solid var(-
 .choice{display:flex;gap:8px;flex-wrap:wrap}.choice button{flex:1}.scr .choice button[aria-pressed=true]{background:#0c2f37;color:#fff}
 @media(max-width:960px){.edit{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.lb::before{display:none!important}.stage{height:58vh}}
+.rank{display:grid;grid-template-columns:76px minmax(0,1fr) 54px;gap:10px;align-items:center}.rank i{display:block;height:22px;border-radius:0 6px 6px 0}
+.scr form.card,.scr form label{color:inherit}.scr input{background:#fff;border-color:#7fa2a5}
+@media(max-width:560px){form.form[style]{grid-template-columns:1fr 84px!important}}
