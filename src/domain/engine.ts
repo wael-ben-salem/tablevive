@@ -146,7 +146,7 @@ export class Engine {
       const t = this.table(r?.id); if (!t) continue;
       if (clamp(r.confidence ?? 1, 0, 1) < 0.6) { if (!t.check) { t.check = true; this.log(`Table ${t.id} : détection incertaine, à vérifier`); } this.reads.delete(t.id); continue; }
       t.check = false;
-      const guests = Math.round(clamp(r.guests, 0, 20)), plates = r.plates == null ? null : clamp(r.plates, 0, 50), key = guests > 0 ? 'in' : plates === 0 ? 'clean' : 'out';
+      const guests = Math.round(clamp(r.guests, 0, 20)), plates = r.plates == null ? null : clamp(r.plates, 0, 50), key = guests > 0 ? 'in' : plates === 0 && t.status !== 'busy' ? 'clean' : 'out'; // un verre vu une fois sur deux ne doit pas retarder un départ
       const last = this.reads.get(t.id), n = last?.key === key ? last.n + 1 : 1; this.reads.set(t.id, { key, n });
       if (t.status === 'free' && guests > 0 && n >= READS.seat) this.apply({ type: 'seat', table: t.id, guests });
       else if (t.status === 'busy' && guests === 0 && n >= READS.leave) { this.apply({ type: 'leave', table: t.id }); this.reads.delete(t.id); }

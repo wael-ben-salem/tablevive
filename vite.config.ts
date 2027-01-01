@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
@@ -6,6 +6,11 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [react(), ...(mode === 'page' ? [viteSingleFile()] : [])],
-  build: { outDir: mode === 'page' ? 'dist-page' : 'dist', chunkSizeWarningLimit: 1600 },
+  build: { outDir: mode === 'page' ? 'dist-page' : 'dist', chunkSizeWarningLimit: 1600, ...(mode !== 'page' && { rolldownOptions: { input: ['index.html', 'camera.html'] } }) },
+  /* Le modèle de détection (101 Mo) n'a pas sa place dans la démonstration en un fichier. */
+  publicDir: mode === 'page' ? false : 'public',
+  /* Le moteur de calcul lance ses fils depuis son propre fichier : il ne doit pas être fondu dans notre worker. */
+  resolve: { conditions: ['onnxruntime-web-use-extern-wasm', ...defaultClientConditions] }, optimizeDeps: { exclude: ['onnxruntime-web'] },
+  worker: { format: 'es' },
   server: { host: true, proxy: { '/api': 'http://localhost:8787', '/ws': { target: 'ws://localhost:8787', ws: true } } },
 }));
