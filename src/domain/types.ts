@@ -1,0 +1,53 @@
+import type { Layout } from './layout';
+
+export type TableStatus = 'free' | 'busy' | 'dirty';
+export type CallKind = 'serveur' | 'addition' | 'eau' | 'pain';
+export interface Call { kind: CallKind; at: number; byGuest: boolean; pay?: 'carte' | 'especes'; split?: number }
+
+/** Toutes les heures sont en secondes depuis minuit, sur l'horloge du service. */
+export interface Table {
+  id: number; seats: number; status: TableStatus;
+  since: number; guests: number;
+  visitedAt: number | null; lastVisitAt: number;
+  phase: number; phaseAt: number;
+  call: Call | null; claimedBy: string | null;
+  heldFor: number | null;
+  warned: boolean; escalated: boolean;
+  /** Table menée à la main : la simulation n'y touche pas. */
+  manual: boolean;
+  /** Prochain événement de la simulation. */
+  nextAt: number | null;
+  /** La caméra hésite : à vérifier par un humain. */
+  check: boolean;
+}
+export interface Party { id: number; name: string; size: number; at: number; status: 'waiting' | 'notified' | 'absent'; table: number | null; notifiedAt: number; seatAt: number }
+export interface Settings { delay: number; escalate: number; mealMinutes: [number, number, number]; currency: string; ticket: number; sound: boolean; rush: 'calme' | 'normal' | 'rush' }
+export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[] }
+export interface LogLine { at: number; text: string }
+export interface Message { at: number; to: string; text: string }
+export interface State {
+  now: number; speed: number; auto: boolean; demo: boolean; opening: boolean;
+  layout: Layout; tables: Table[]; queue: Party[]; log: LogLine[]; messages: Message[];
+  seq: number; nextArrival: number; stats: Stats; settings: Settings; week: [sales: number, hours: number][];
+}
+export interface Reading { id: number; guests: number; plates?: number; confidence?: number }
+export type Action =
+  | { type: 'seat'; table: number; guests: number; auto?: boolean }
+  | { type: 'visit' | 'leave' | 'clean' | 'uncall' | 'checked'; table: number }
+  | { type: 'claim'; table: number; by: string }
+  | { type: 'phase'; table: number; phase: number }
+  | { type: 'call'; table: number; kind: CallKind; pay?: 'carte' | 'especes'; split?: number; auto?: boolean }
+  | { type: 'queueAdd'; name: string; size: number }
+  | { type: 'queueSeat' | 'queueRemove'; party: number; auto?: boolean }
+  | { type: 'speed'; value: number }
+  | { type: 'auto'; value: boolean }
+  | { type: 'setting'; key: string; value: unknown }
+  | { type: 'week'; day: number; field: 0 | 1; value: number }
+  | { type: 'layout'; layout: Layout; empty?: boolean }
+  | { type: 'detect'; tables: Reading[] }
+  | { type: 'undo' | 'reset' };
+export interface Notice { text: string; level: 'info' | 'alert' }
+
+export const SERVERS = ['Lina', 'Karim', 'Sofia'];
+export const PHASES = ['Installés', 'Commande prise', 'Plats servis', 'Dessert', 'Addition'];
+export const CALL_LABEL: Record<CallKind, string> = { serveur: 'Appelle un serveur', addition: "Demande l'addition", eau: "Demande de l'eau", pain: 'Demande du pain' };
