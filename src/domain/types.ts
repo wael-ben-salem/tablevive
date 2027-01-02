@@ -1,3 +1,4 @@
+import type { DayLog, Seen } from './journal';
 import type { Layout } from './layout';
 
 export type TableStatus = 'free' | 'busy' | 'dirty';
@@ -36,7 +37,9 @@ export interface Party { id: number; name: string; size: number; at: number; sta
 }
 export interface Booking { id: number; name: string; size: number; at: number }
 export interface Frame { at: number; cells: string }
-export interface Settings { delay: number; escalate: number; mealMinutes: [number, number, number]; currency: string; ticket: number; sound: boolean; rush: 'calme' | 'normal' | 'rush' }
+export interface Settings { delay: number; escalate: number; mealMinutes: [number, number, number]; currency: string; ticket: number; sound: boolean; rush: 'calme' | 'normal' | 'rush';
+  /** Clients présents en même temps qu'un serveur peut suivre : sert au conseil sur l'équipe. */
+  perServer: number }
 export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[]; moods: Record<Mood, number>; byTable: Record<number, { n: number; wait: number; late: number }> }
 export interface LogLine { at: number; text: string }
 export interface Message { at: number; to: string; text: string }
@@ -47,6 +50,8 @@ export interface State {
   /** Une image du service toutes les deux minutes, une lettre par table. */
   history: Frame[];
   seq: number; nextArrival: number; stats: Stats; settings: Settings; week: [sales: number, hours: number][];
+  /** Historique : date du premier minuit de `now`, journée en cours, journées finies. */
+  day0: string; today: DayLog; days: DayLog[]; seen: Seen;
 }
 export interface Reading { id: number; guests: number; plates?: number; confidence?: number }
 export type Action =
@@ -65,6 +70,7 @@ export type Action =
   | { type: 'auto'; value: boolean }
   | { type: 'setting'; key: string; value: unknown }
   | { type: 'week'; day: number; field: 0 | 1; value: number }
+  | { type: 'day'; date: string; servers?: number | null; skip?: boolean }
   | { type: 'layout'; layout: Layout; empty?: boolean }
   | { type: 'detect'; tables: Reading[] }
   | { type: 'undo' | 'reset' };

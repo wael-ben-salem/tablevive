@@ -16,7 +16,7 @@ import { ring, say } from '../services/sound';
  */
 export type Mode = 'local' | 'server' | 'host' | 'follower';
 interface Toast extends Notice { id: number }
-interface Store { state: State; canUndo: boolean; mode: Mode; link: 'ok' | 'lost'; askPin: '' | 'ask' | 'wrong'; canShare: boolean; toasts: Toast[]; sms: 'off' | 'test' | 'on'; line: LineView | null }
+interface Store { state: State; canUndo: boolean; mode: Mode; link: 'ok' | 'lost'; askPin: '' | 'ask' | 'wrong'; canShare: boolean; toasts: Toast[]; sms: 'off' | 'test' | 'on'; ai: boolean; line: LineView | null }
 
 /** `#table-4` ouvre la page du client, seule, sans les écrans de l'équipe. */
 export const guestTable = () => { const m = /^#table-(\d+)$/.exec(location.hash); return m ? Number(m[1]) : null; };
@@ -29,7 +29,7 @@ export function lineCode() { const K = 'suivi-tables/place'; if (!code) try { co
 
 const saved = loadLocal();
 const engine = new Engine(restore(newState(saved?.layout), saved));
-export const useRestaurant = create<Store>(() => ({ state: engine.state, canUndo: false, mode: 'local', link: 'ok', askPin: '', canShare: false, toasts: [], sms: 'off', line: null }));
+export const useRestaurant = create<Store>(() => ({ state: engine.state, canUndo: false, mode: 'local', link: 'ok', askPin: '', canShare: false, toasts: [], sms: 'off', ai: false, line: null }));
 const set = useRestaurant.setState, mode = () => useRestaurant.getState().mode;
 /** Lecture directe pour la scène 3D, à chaque image, sans passer par React. */
 export const live = () => engine.state;
@@ -84,18 +84,23 @@ export async function joinServer(pin?: string) {
   ws?.close(); const s = (ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
   s.onopen = () => s.send(JSON.stringify(inLine() ? { hello: 'line', code: lineCode() } : table != null ? { hello: 'guest', table } : { hello: 'staff', pin: code }));
   s.onmessage = (e) => {
-    const m = JSON.parse(e.data) as { state?: State; line?: LineView; sms?: Store['sms']; canUndo?: boolean; notice?: Notice; refused?: boolean; smsTry?: boolean };
+    const m = JSON.parse(e.data) as { state?: State; line?: LineView; sms?: Store['sms']; canUndo?: boolean; notice?: Notice; refused?: boolean; smsTry?: boolean; ai?: boolean; answer?: AiReply; id?: number };
     if (m.refused) { session.set('pin', null); s.onclose = null; s.close(); set({ askPin: 'wrong' }); return; }
     if (m.smsTry != null) { tries.shift()?.(m.smsTry); return; }
+    if (m.answer) { asks.get(m.id!)?.(m.answer); asks.delete(m.id!); return; }
     if (m.notice) engine.onNotice(m.notice);
     if (m.line) { set({ line: m.line, mode: 'server', link: 'ok', askPin: '' }); return; }
-    if (m.state) { engine.state = m.state; set({ state: m.state, canUndo: !!m.canUndo, sms: m.sms ?? 'off', mode: 'server', link: 'ok', askPin: '' }); }
+    if (m.state) { m.state.days ??= engine.state.days; engine.state = m.state; set({ ai: !!m.ai, state: m.state, canUndo: !!m.canUndo, sms: m.sms ?? 'off', mode: 'server', link: 'ok', askPin: '' }); }
   };
   s.onclose = () => { if (ws !== s) return; set({ link: 'lost' }); setTimeout(() => { if (ws === s) void joinServer(); }, 2000); };
 }
 const tries: ((ok: boolean) => void)[] = [];
 /** Envoie un vrai SMS d'essai par le serveur. Faux si rien n'est parti. */
 export function trySms(to: string, table: number): Promise<boolean> { if (mode() !== 'server' || ws?.readyState !== 1) return Promise.resolve(false); const s = ws; return new Promise((ok) => { tries.push(ok); s.addEventListener('close', () => ok(false), { once: true }); s.send(JSON.stringify({ trySms: { to, table } })); }); }
+export type AiReply = { text: string } | { error: string };
+const asks = new Map<number, (a: AiReply) => void>();
+/** Pose la question à l'IA externe, si le patron l'a activée sur le serveur. */
+export function askServer(q: string): Promise<AiReply> { const lost: AiReply = { error: 'Connexion perdue. Réessayez dans un instant.' }, s = ws; if (mode() !== 'server' || s?.readyState !== 1) return Promise.resolve(lost); return new Promise((ok) => { const id = ++tid; asks.set(id, ok); s.addEventListener('close', () => { asks.delete(id); ok(lost); }, { once: true }); s.send(JSON.stringify({ ask: { id, text: q } })); }); }
 /** Rester sur une démonstration locale quand on n'a pas le code de l'équipe. */
 export const stayLocal = () => set({ askPin: '' });
 
