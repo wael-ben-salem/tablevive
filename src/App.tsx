@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Header, PinGate, Toasts } from './ui/Shell';
 import { tasks } from './domain/estimate';
 import { CALL_LABEL } from './domain/types';
@@ -12,10 +12,12 @@ import QueuePage from './pages/QueuePage';
 import OwnerPage from './pages/OwnerPage';
 import SettingsPage from './pages/SettingsPage';
 
-const ROUTES = ['salle', 'mon-restaurant', 'serveur', 'client', 'accueil', 'patron', 'reglages'] as const;
+/** Le détecteur est trop lourd pour la démonstration en un seul fichier. */
+const VIDEO = import.meta.env.MODE !== 'page', VideoPage = VIDEO ? lazy(() => import('./pages/VideoPage')) : () => null;
+const ROUTES = ['salle', 'video', 'mon-restaurant', 'serveur', 'client', 'accueil', 'patron', 'reglages'] as const;
 type Route = (typeof ROUTES)[number];
-const NAMES: Record<Route, string> = { salle: 'Salle', 'mon-restaurant': 'Mon restaurant', serveur: 'Serveur', client: 'Client', accueil: 'Accueil', patron: 'Patron', reglages: 'Réglages' };
-const PAGES: Record<Route, () => React.ReactNode> = { salle: FloorPage, 'mon-restaurant': EditorPage, serveur: ServerPage, client: QrPage, accueil: QueuePage, patron: OwnerPage, reglages: SettingsPage };
+const NAMES: Record<Route, string> = { salle: 'Salle', video: 'Vidéo réelle', 'mon-restaurant': 'Mon restaurant', serveur: 'Serveur', client: 'Client', accueil: 'Accueil', patron: 'Patron', reglages: 'Réglages' };
+const PAGES: Record<Route, () => React.ReactNode> = { salle: FloorPage, video: () => <Suspense fallback={<p>Chargement…</p>}><VideoPage /></Suspense>, 'mon-restaurant': EditorPage, serveur: ServerPage, client: QrPage, accueil: QueuePage, patron: OwnerPage, reglages: SettingsPage };
 function read(): { route: Route; table: number | null; line: boolean } {
   const h = location.hash.slice(1), m = /^table-(\d+)$/.exec(h);
   return { line: h === 'file', table: m ? Number(m[1]) : null, route: ROUTES.find((r) => r === h) ?? 'salle' };
@@ -29,5 +31,5 @@ export default function App() {
   if (table != null) return <main className="w solo"><GuestPage id={table} solo /></main>;
   if (line) return <main className="w solo"><LinePage /></main>;
   const Page = PAGES[route];
-  return <><Header /><nav><div className="w" ref={nav}>{ROUTES.map((r) => <a key={r} href={'#' + r} aria-current={r === route ? 'page' : undefined}>{NAMES[r]}{r === 'serveur' && count > 0 && <> <b>{count}</b></>}{r === 'accueil' && queue > 0 && <> ({queue})</>}</a>)}</div></nav><Toasts /><main className="w"><Page /></main><PinGate /></>;
+  return <><Header trial={route === 'video'} /><nav><div className="w" ref={nav}>{ROUTES.filter((r) => VIDEO || r !== 'video').map((r) => <a key={r} href={'#' + r} aria-current={r === route ? 'page' : undefined}>{NAMES[r]}{r === 'serveur' && count > 0 && <> <b>{count}</b></>}{r === 'accueil' && queue > 0 && <> ({queue})</>}</a>)}</div></nav><Toasts /><main className="w"><Page /></main><PinGate /></>;
 }

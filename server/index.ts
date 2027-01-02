@@ -5,7 +5,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { Engine, newCode, newState, upgrade } from '../src/domain/engine';
+import { Engine, newCode, newState, readyText, upgrade } from '../src/domain/engine';
 import { lineView } from '../src/domain/estimate';
 import { toE164 } from '../src/domain/phone';
 import { sendSms, smsLabel, smsMode } from './sms';
@@ -65,8 +65,8 @@ const http = createServer(async (q, r) => {
   if (f !== DIST && !f.startsWith(DIST + sep)) return json(403, { error: 'interdit' });
   if (!existsSync(f) || statSync(f).isDirectory()) f = join(DIST, 'index.html');
   if (!existsSync(f)) return json(503, { error: "Lancez d'abord : npm run build" });
-  /* La page caméra est isolée des autres sites : le navigateur lui permet alors d'utiliser plusieurs cœurs. */
-  const isolated = f === join(DIST, 'camera.html') ? { 'cross-origin-opener-policy': 'same-origin' } : {}, strict = isolated['cross-origin-opener-policy'] || /\.m?js$/.test(f) ? { 'cross-origin-embedder-policy': 'require-corp' } : {};
+  /* Les pages sont isolées des autres sites : le navigateur permet alors à l'analyse vidéo d'utiliser plusieurs cœurs. */
+  const isolated = f.endsWith('.html') ? { 'cross-origin-opener-policy': 'same-origin' } : {}, strict = f.endsWith('.html') || /\.m?js$/.test(f) ? { 'cross-origin-embedder-policy': f === join(DIST, 'camera.html') ? 'require-corp' : 'credentialless' } : {};
   r.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', ...isolated, ...strict }); createReadStream(f).pipe(r);
 });
 
@@ -77,7 +77,7 @@ new WebSocketServer({ server: http, path: '/ws', maxPayload: 1e5 }).on('connecti
   w.on('error', () => w.close());
   w.on('close', () => clients.delete(w));
   w.on('message', (raw) => {
-    let m: { hello?: string; pin?: string; table?: number; code?: string; action?: unknown }; try { m = JSON.parse(String(raw)); } catch { return; }
+    let m: { hello?: string; pin?: string; table?: number; code?: string; action?: unknown; trySms?: { to?: unknown; table?: unknown } }; try { m = JSON.parse(String(raw)); } catch { return; }
     const c = clients.get(w);
     if (!c) {
       let n: Client;
@@ -85,6 +85,11 @@ new WebSocketServer({ server: http, path: '/ws', maxPayload: 1e5 }).on('connecti
       else if (m.hello === 'line') { if (!/^[a-z0-9]{12,40}$/.test(String(m.code))) return; n = { role: 'line', code: m.code! }; }
       else { const f = fails.get(ip), blocked = f && f.n >= 8 && Date.now() - f.at < 60000; if (blocked || !same(m.pin, PIN)) { fails.set(ip, { n: blocked ? f.n : (f && Date.now() - f.at < 60000 ? f.n : 0) + 1, at: blocked ? f.at : Date.now() }); w.send(JSON.stringify({ refused: true })); return; } fails.delete(ip); n = { role: 'staff' }; }
       clients.set(w, n); return sendTo(w, n);
+    }
+    /* Essai vidéo : un vrai SMS, vers le numéro que l'équipe vient de saisir. Rien n'est gardé. */
+    if (m.trySms && c.role === 'staff') {
+      const to = toE164(m.trySms.to), table = Math.round(Number(m.trySms.table)), reply = (ok: boolean) => { if (w.readyState === 1) w.send(JSON.stringify({ smsTry: ok })); };
+      if (!to || !(table >= 1 && table <= 999)) return reply(false); return void sendSms(to, `${engine.state.layout.name} (essai) : ${readyText({ table, booked: null })}`).then(reply);
     }
     const a = parseAction(m.action); if (!a || (c.role === 'guest' && !guestMay(a, c.table)) || (c.role === 'line' && !lineMay(a, c.code))) return;
     if (a.type === 'queueAdd') {

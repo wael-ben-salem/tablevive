@@ -1,0 +1,84 @@
+import { lazy, useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
+import { Player, ROLE, type Pick, type Show } from '../camera/player';
+import '../camera/video.css';
+import { newCode } from '../domain/engine';
+import { tasks, waits } from '../domain/estimate';
+import { toE164 } from '../domain/phone';
+import { CALL_LABEL, type Action, type State } from '../domain/types';
+import { ring, say } from '../services/sound';
+import { hush, live, toast, trySms, useRestaurant } from '../store/restaurant';
+import { clock, countdown, mmss, people, span, tableLabel } from '../ui/format';
+import Stage from '../ui/Stage';
+import Plan2D from '../ui/Plan2D';
+import { DONE } from './FloorPage';
+
+const LiveScene = lazy(() => import('../scene/LiveScene'));
+const SAMPLE = '/models/exemple.mp4', FAST = 1 / 6;
+const SHOW: [keyof Show, string][] = [['people', 'Personnes'], ['chairs', 'Chaises'], ['trails', 'Trajets'], ['blur', 'Flouter les visages']];
+const noop = () => {};
+
+export default function VideoPage() {
+  const sms = useRestaurant((s) => s.sms), canvas = useRef<HTMLCanvasElement>(null), player = useRef<Player | null>(null), start = useRef<{ x: number; y: number } | null>(null), phones = useRef(new Map<string, string>());
+  const [, redraw] = useState(0), [source, setSource] = useState<{ url: string; file?: File } | null>(null), [slow, setSlow] = useState(1), [pace, setPace] = useState(20), [show, setShow] = useState<Show>({ people: true, chairs: true, trails: false, blur: true }), [twin, setTwin] = useState(false), [adding, setAdding] = useState(false), [pick, setPick] = useState<Pick>(null), [name, setName] = useState(''), [size, setSize] = useState(2), [phone, setPhone] = useState(''), [bad, setBad] = useState(false), [over, setOver] = useState(false);
+  const p = player.current, studio = p?.studio ?? null, s: State | null = studio?.state ?? null;
+  const read = useCallback(() => player.current?.studio?.state ?? live(), []), choose = useCallback((id: number) => setPick({ table: id }), []);
+
+  useEffect(() => { hush(true); const id = setInterval(() => redraw((n) => n + 1), 250); return () => { hush(false); clearInterval(id); }; }, []);
+  useEffect(() => {
+    if (!source) return; setPick(null); phones.current.clear();
+    const x = new Player(canvas.current!, source.file ? URL.createObjectURL(source.file) : source.url, slow, live().now, (st) => {
+      st.engine.onNotice = (n) => { toast(n.text, n.level); x.flash(n.text, n.level === 'alert'); if (live().settings.sound) ring(n.level === 'alert'); say(n.text); };
+      st.engine.onReady = (q) => {
+        const to = phones.current.get(q.code); phones.current.delete(q.code); if (!to) return;
+        void trySms(to, q.table!).then((ok) => { const g = st.state.queue.find((y) => y.code === q.code); if (g) g.sms = ok ? 'sent' : 'failed'; if (!ok) toast(`Le SMS pour ${q.name} n'est pas parti. La cause s'affiche dans la fenêtre du serveur.`, 'alert'); });
+      };
+    });
+    player.current = x; redraw((n) => n + 1); return () => { x.close(); if (player.current === x) player.current = null; };
+  }, [source, slow]);
+  useEffect(() => { if (studio) studio.pace = pace; }, [studio, pace]);
+  useEffect(() => { if (p) { p.show = show; p.pick = pick; } }, [p, show, pick]);
+
+  const act = (a: Action) => { studio?.dispatch(a); redraw((n) => n + 1); };
+  const open = (f?: File | null) => { if (f) { setSlow(1); setSource({ url: '', file: f }); } };
+  const at = (e: PointerEvent<HTMLCanvasElement>) => { const c = e.currentTarget, r = c.getBoundingClientRect(), k = (c.width / r.width) / (p?.zoom ?? 1); return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+  const queue = (e: FormEvent) => {
+    e.preventDefault(); const to = phone.trim() ? toE164(phone) : null; if (phone.trim() && !to) { setBad(true); return; } setBad(false);
+    const code = newCode(); if (to) phones.current.set(code, to); act({ type: 'queueAdd', name, size, code }); const q = studio?.state.queue.find((x) => x.code === code);
+    if (to && q) { if (q.status === 'waiting') q.sms = 'planned'; else { phones.current.delete(code); toast('Une table est déjà libre : ce groupe entre tout de suite, sans SMS.'); } } setName(''); setPhone('');
+  };
+  const table = pick && 'table' in pick ? s?.tables.find((t) => t.id === pick.table) : undefined, person = pick && 'person' in pick ? pick.person : null, role = person && studio?.role(person);
+  const todo = s ? tasks(s, CALL_LABEL) : [], wait = s ? waits(s) : null, roles = (p?.people ?? []).map((x) => studio!.role(x).kind), count = (k: string) => roles.filter((r) => r === k).length, n = (k: string) => s?.tables.filter((t) => t.status === k).length ?? 0;
+  const status = !p ? '' : p.phase === 'error' ? p.error : p.phase === 'load' ? 'Ouverture de la vidéo et du détecteur…' : p.phase === 'find' ? (p.done ? `Recherche des tables, image ${p.done}…` : 'Chargement du détecteur…') : p.done < p.total ? `Analyse en cours, ${Math.round((p.done / p.total) * 100)} %. ${p.rate < 0.95 ? "La première lecture est ralentie pour suivre l'analyse, puis la vidéo repasse à sa vitesse." : 'Lecture en temps réel.'}` : `Vidéo entièrement analysée${p.loops ? `, passage ${p.loops + 1}` : ''}.`;
+  const speed = p?.ms ? ` ${p.gpu ? 'Carte graphique' : 'Processeur'}, ${(1000 / p.ms).toFixed(p.ms > 200 ? 1 : 0).replace('.', ',')} image${1000 / p.ms >= 2 ? 's' : ''} analysée${1000 / p.ms >= 2 ? 's' : ''} par seconde.` : '';
+
+  const files = <><label className="file">Choisir une vidéo<input type="file" accept="video/*" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ''; }} /></label><button onClick={() => { setSlow(FAST); setSource({ url: SAMPLE }); }}>Vidéo d'exemple</button></>;
+  if (!source) return <div className={`pan drop${over ? ' over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); open(e.dataTransfer.files[0]); }}><h2>Regardez une vraie salle avec les yeux de TableVive</h2><p>Déposez une vidéo de restaurant. TableVive y trouve les tables, les chaises, les clients et les serveurs, puis fait vivre un service d'essai : chrono, alertes, file d'attente et SMS.</p><div className="acts">{files}</div><p className="soft sm">La vidéo reste dans cet onglet. L'essai ne change rien à votre service.</p></div>;
+
+  return <div className="salle video"><div className="side">
+    <div className="bar">{files}{p?.phase === 'play' && <><button onClick={() => { p.toggle(); redraw((x) => x + 1); }}>{p.wanted ? 'Pause' : 'Lecture'}</button><button onClick={() => { p.record(); redraw((x) => x + 1); }}>{p.recording ? "Arrêter l'enregistrement" : 'Enregistrer un extrait'}</button><button aria-pressed={twin} onClick={() => setTwin(!twin)}>{twin ? 'Fermer le jumeau 3D' : 'Jumeau 3D'}</button></>}</div>
+    <div className="eye"><canvas ref={canvas} width={960} height={540} className={adding ? 'draw' : ''} aria-label="Vidéo analysée. Les tables sont aussi dans la liste « Tables »."
+      onPointerDown={(e) => { const c = at(e); start.current = c; if (adding) e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => { const a = start.current; if (!a || !adding || !p) return; const b = at(e); p.drag = { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) }; }}
+      onPointerUp={(e) => { const a = start.current; start.current = null; if (!a || !p) return; const d = p.drag; p.drag = null; if (adding) { if (d && d.x2 - d.x1 > 20 && d.y2 - d.y1 > 15 && studio) { setPick({ table: studio.add(d) }); setAdding(false); } return; } const c = at(e); setPick(p.hit(c.x, c.y)); }} /></div>
+    <p className={p?.phase === 'error' ? 'warn' : 'soft sm'} role="status">{status}{p?.phase === 'play' && speed}</p>
+    {s && <>{twin && <><Stage fallback={<Plan2D l={s.layout} s={s} onPick={choose} />}><LiveScene layout={s.layout} source={read} view="libre" blur={false} onPick={choose} onCrowd={noop} /></Stage><p className="soft sm">Cette salle 3D est construite à partir de la vidéo et suit son service. Les distances sont approximatives.</p></>}
+      <div className="counts" style={{ margin: 0 }}>{([['free', 'Libres'], ['busy', 'Occupées'], ['dirty', 'À débarrasser']] as const).map(([k, l]) => <span key={k}><i style={{ background: `var(--${k})` }} />{l} : {n(k)}</span>)}{([['client', 'Clients'], ['serveur', 'Serveurs'], ['debout', 'Debout']] as const).map(([k, l]) => <span key={k}><i className="sq" style={{ borderColor: ROLE[k] }} />{l} : {count(k)}</span>)}</div>
+      <div className="row">{SHOW.map(([k, l]) => <label key={k} className="sw"><input type="checkbox" checked={show[k]} onChange={(e) => setShow({ ...show, [k]: e.target.checked })} /> {l}</label>)}</div>
+      <div className="f2"><label>Rythme de la vidéo<select id="v-slow" value={slow} onChange={(e) => setSlow(Number(e.target.value))}><option value={1}>Normal</option><option value={1 / 3}>Ralenti 3 fois</option><option value={FAST}>Ralenti 6 fois (vidéo accélérée)</option></select></label>
+        <label>Temps du service<select id="v-pace" value={pace} onChange={(e) => setPace(Number(e.target.value))}><option value={1}>Réel</option><option value={20}>1 seconde vaut 20 secondes</option><option value={60}>1 seconde vaut 1 minute</option></select></label></div>
+      <p className="soft sm">Lu dans l'image : tables, chaises, personnes et vaisselle. Estimé : « serveur ? » et le nombre de places. Un serveur n'est sûr que si vous le montrez une fois : TableVive reconnaît ensuite la couleur de sa tenue.</p></>}
+  </div>
+  {s && studio && <div className="side">
+    {person && role && <div className="pan first"><h2>{role.kind === 'serveur' ? (role.sure ? 'Serveur' : 'Sans doute un serveur') : role.kind === 'client' ? 'Client' : 'Personne debout'}</h2><p className="sm">Montrez un serveur une fois : sa tenue servira à reconnaître ses collègues, et leur passage arrêtera l'alerte.</p><div className="acts">{([['serveur', "C'est un serveur"], ['client', "C'est un client"], [null, 'Laisser estimer']] as const).map(([k, l]) => <button key={l} className={k === 'serveur' ? 'go' : ''} onClick={() => { studio.roles.tell(person, k); setPick(null); }}>{l}</button>)}</div></div>}
+    {table && <div className="pan first"><div className="row"><h2 style={{ flex: 1 }}>Table {table.id}</h2><button onClick={() => setPick(null)}>Fermer</button></div><p>{tableLabel(s, table).replace(/^T\d+ /, '')}{table.status === 'busy' && `, ${people(table.guests)}`}</p>
+      <div className="acts">{table.status === 'busy' && <><button className="go" onClick={() => act({ type: 'visit', table: table.id })}>Un serveur est passé</button><button onClick={() => act({ type: 'call', table: table.id, kind: 'addition', pay: 'carte' })}>Demander l'addition</button></>}{table.status === 'dirty' && <button className="go" onClick={() => act({ type: 'clean', table: table.id })}>Table propre</button>}<button onClick={() => { studio.remove(table.id); setPick(null); }}>Ce n'est pas une table</button></div>
+      <label>Places<select id="v-seats" value={table.seats} onChange={(e) => { studio.resize(table.id, Number(e.target.value)); redraw((x) => x + 1); }}>{[2, 4, 6, 8].map((x) => <option key={x}>{x}</option>)}</select></label></div>}
+    <div className="pan"><div className="row"><h2 style={{ flex: 1 }}>À traiter</h2><b className="num">{clock(s.now)}</b></div><ul>{todo.slice(0, 5).map((x) => <li key={x.table.id}><div><b><span className="dot" style={{ background: `var(--${x.tone === 'orange' ? 'dirty' : 'busy'})` }} />Table {x.table.id}</b><div className="sm soft">{x.text} · {x.countdown ? countdown(s, x.table) : mmss(s.now - x.since)}</div></div><button onClick={() => act({ type: x.done, table: x.table.id })}>{DONE[x.done]}</button></li>)}{!todo.length && <li>Rien à traiter pour le moment.</li>}</ul></div>
+    <div className="pan"><h2>File d'attente</h2><form className="side" onSubmit={queue}><div className="form"><label>Nom<input id="v-name" required maxLength={24} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></label><label>Pers.<input id="v-size" type="number" min={1} max={8} required value={size} onChange={(e) => setSize(Number(e.target.value))} /></label><button className="go">Ajouter</button></div>
+      {sms !== 'off' ? <label>Votre mobile, pour recevoir un vrai SMS<input id="v-phone" type="tel" autoComplete="off" placeholder="06 12 34 56 78" value={phone} onChange={(e) => setPhone(e.target.value)} /><span className={bad ? 'warn' : 'soft'}>{bad ? "Ce numéro de mobile n'est pas valide." : sms === 'test' ? 'Mode essai : aucun SMS ne part.' : 'Il sert à un seul SMS, puis il est effacé.'}</span></label> : <p className="soft sm">SMS affiché seulement. Pour en recevoir un vrai, activez les SMS sur le serveur.</p>}</form>
+      <ul>{s.queue.map((q) => <li key={q.id}><div><b>{q.name}</b>, {people(q.size)}<div className="sm soft">{q.status === 'notified' ? `Table ${q.table} gardée${q.coming ? ', arrive' : ''}` : q.status === 'absent' ? 'Ne s\'est pas présenté' : wait?.get(q.id) ? `Table ${wait.get(q.id)!.table} dans environ ${span(Math.max(60, wait.get(q.id)!.seconds))}` : 'Aucune table assez grande'}{q.sms === 'sent' ? ' · vrai SMS envoyé' : q.sms === 'failed' ? ' · SMS non envoyé' : ''}</div></div><button className="ghost" onClick={() => act({ type: 'queueRemove', party: q.id })}>Retirer</button></li>)}</ul></div>
+    <div className="cell" aria-live="polite"><b className="sm">Téléphone du client</b>{s.messages.slice(0, 2).map((m) => { const q = s.queue.find((x) => x.name === m.to && x.status === 'notified'); return <div key={m.at + m.to} className="sms"><span className="sm">SMS pour {m.to}, {clock(m.at)}</span>{m.text}{q && (q.coming ? <b>« J'arrive » envoyé</b> : <button onClick={() => act({ type: 'coming', code: q.code })}>J'arrive</button>)}</div>; })}{!s.messages.length && <p className="sm">Ajoutez un groupe quand la salle est pleine. Son SMS arrive ici dès que la caméra voit une table libre et propre.</p>}</div>
+    <div className="pan"><div className="row"><h2 style={{ flex: 1 }}>Tables</h2><button aria-pressed={adding} onClick={() => setAdding(!adding)}>{adding ? 'Annuler' : 'Ajouter'}</button></div>{adding && <p className="sm">Tracez un rectangle sur la table manquante.</p>}<div className="chips">{s.tables.map((t) => <button key={t.id} onClick={() => setPick({ table: t.id })}><span className="dot" style={{ background: `var(--${t.status})` }} />{tableLabel(s, t)}</button>)}{!s.tables.length && <p>Aucune table trouvée. Ajoutez-les à la main.</p>}</div></div>
+    <div className="pan"><h2>Journal</h2><ul className="log">{s.log.slice(0, 12).map((x, i) => <li key={s.log.length - i}><div><span className="num soft">{clock(x.at)}</span> {x.text}</div></li>)}{!s.log.length && <li>Le service commence.</li>}</ul></div>
+  </div>}</div>;
+}

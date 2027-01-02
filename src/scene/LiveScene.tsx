@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { doorPoints, haloRadius, localChairs, rad, topSize, type Layout, type TableSpec } from '../domain/layout';
 import { CAMERA_FOV } from '../domain/checks';
 import { firstToFree, isLate } from '../domain/estimate';
+import type { State } from '../domain/types';
 import { live } from '../store/restaurant';
 import { tableLabel, urgent } from '../ui/format';
 import { COLORS, G } from './assets';
@@ -12,10 +13,12 @@ import { ItemModel, Lights, Part, Placed, Room, TableModel } from './Furniture';
 import { Orbit } from './Orbit';
 
 export type View = 'libre' | 'camera' | 'entree' | 'serveur';
+/** D'où vient l'état affiché : le service en cours, sauf pour un essai. */
+type Source = () => State;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Halo de couleur, assiettes et verres : ce qui change pendant le service. */
-function TableStatus({ t }: { t: TableSpec }) {
+function TableStatus({ t, live }: { t: TableSpec; live: Source }) {
   const r = haloRadius(t), ring = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []), disc = useMemo(() => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }), []), first = useRef<THREE.Mesh>(null), plates = useRef<THREE.Group>(null), { hw, hd } = topSize(t);
   const spots = useMemo(() => localChairs(t).map((c) => (t.shape === 'ronde' ? [c.x * ((hw - 0.2) / (hw + 0.36)), c.z * ((hw - 0.2) / (hw + 0.36))] : [c.x, Math.sign(c.z) * (hd - 0.2)])), [t, hw, hd]);
   useFrame(({ clock }) => {
@@ -28,8 +31,8 @@ function TableStatus({ t }: { t: TableSpec }) {
     <group ref={plates}>{spots.map(([x, z], i) => <group key={i} position={[x, 0.8, z]}><Part flat g="cyl" c="#fffdf7" p={[0, 0.01, 0]} s={[0.14, 0.02, 0.14]} /><Part flat g="ball" c={i % 2 ? '#6aa84f' : '#d9793f'} p={[0, 0.03, 0]} s={[0.09, 0.05, 0.09]} /><Part flat c="#7c3d22" p={[0.03, 0.025, 0.02]} s={[0.1, 0.012, 0.04]} /></group>)}</group></>;
 }
 
-function Life({ l, view, blur, onCrowd }: { l: Layout; view: View; blur: boolean; onCrowd: (c: Crowd) => void }) {
-  const crowd = useMemo(() => new Crowd(l, live()), [l]), cut = useRef(true), at = useMemo(() => new THREE.Vector3(), []), look = useMemo(() => new THREE.Vector3(), []), wp = useMemo(() => new THREE.Vector3(), []), wl = useMemo(() => new THREE.Vector3(), []);
+function Life({ l, live, view, blur, onCrowd }: { l: Layout; live: Source; view: View; blur: boolean; onCrowd: (c: Crowd) => void }) {
+  const crowd = useMemo(() => new Crowd(l, live()), [l, live]), cut = useRef(true), at = useMemo(() => new THREE.Vector3(), []), look = useMemo(() => new THREE.Vector3(), []), wp = useMemo(() => new THREE.Vector3(), []), wl = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => onCrowd(crowd), [crowd, onCrowd]); useEffect(() => { cut.current = true; }, [view, l]);
   useFrame(({ camera, clock, size }, raw) => {
     const dt = Math.min(0.08, raw); crowd.update(live(), dt, clock.elapsedTime, blur && view === 'camera'); if (view === 'libre') return;
@@ -43,7 +46,7 @@ function Life({ l, view, blur, onCrowd }: { l: Layout; view: View; blur: boolean
 }
 
 /** Place les étiquettes HTML au-dessus des tables, sans qu'elles se chevauchent : alertes d'abord, puis les plus proches. */
-function Labels({ l, box }: { l: Layout; box: React.RefObject<HTMLDivElement | null> }) {
+function Labels({ l, live, box }: { l: Layout; live: Source; box: React.RefObject<HTMLDivElement | null> }) {
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
     const s = live(), put: [number, number][] = [], gap = size.width < 520 ? 74 : 104;
@@ -58,12 +61,12 @@ function Labels({ l, box }: { l: Layout; box: React.RefObject<HTMLDivElement | n
   return null;
 }
 
-export default function LiveScene({ layout: l, view, blur, onPick, onCrowd }: { layout: Layout; view: View; blur: boolean; onPick: (id: number) => void; onCrowd: (c: Crowd) => void }) {
+export default function LiveScene({ layout: l, source = live, view, blur, onPick, onCrowd }: { layout: Layout; source?: Source; view: View; blur: boolean; onPick: (id: number) => void; onCrowd: (c: Crowd) => void }) {
   const box = useRef<HTMLDivElement>(null);
   return <><Canvas shadows="percentage" dpr={[1, 1.75]} camera={{ fov: 42, near: 0.1, far: 150 }} gl={{ toneMappingExposure: 1.15 }}>
     <color attach="background" args={['#08242b']} /><Lights l={l} /><Room l={l} />
-    {l.tables.map((t) => <Placed key={t.id} o={t} onClick={(e) => { e.stopPropagation(); if (e.delta < 6) onPick(t.id); }}><TableModel t={t} /><TableStatus t={t} /></Placed>)}
+    {l.tables.map((t) => <Placed key={t.id} o={t} onClick={(e) => { e.stopPropagation(); if (e.delta < 6) onPick(t.id); }}><TableModel t={t} /><TableStatus t={t} live={source} /></Placed>)}
     {l.items.map((o) => <Placed key={o.id} o={o}><ItemModel o={o} /></Placed>)}
-    <Life l={l} view={view} blur={blur} onCrowd={onCrowd} />{view === 'libre' && <Orbit l={l} />}<Labels l={l} box={box} />
+    <Life l={l} live={source} view={view} blur={blur} onCrowd={onCrowd} />{view === 'libre' && <Orbit l={l} />}<Labels l={l} live={source} box={box} />
   </Canvas><div className="labs" ref={box}>{l.tables.map((t) => <button key={t.id} data-id={t.id} className="lb" onClick={() => onPick(t.id)} />)}</div></>;
 }

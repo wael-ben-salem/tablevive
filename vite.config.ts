@@ -12,5 +12,6 @@ export default defineConfig(({ mode }) => ({
   /* Le moteur de calcul lance ses fils depuis son propre fichier : il ne doit pas être fondu dans notre worker. */
   resolve: { conditions: ['onnxruntime-web-use-extern-wasm', ...defaultClientConditions] }, optimizeDeps: { exclude: ['onnxruntime-web'] },
   worker: { format: 'es' },
-  server: { host: true, proxy: { '/api': 'http://localhost:8787', '/ws': { target: 'ws://localhost:8787', ws: true } } },
+  /* Mêmes en-têtes que le serveur : l'analyse vidéo peut utiliser plusieurs cœurs. */
+  server: { host: true, headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' }, proxy: { '/api': 'http://localhost:8787', '/ws': { target: 'ws://localhost:8787', ws: true } } },
 }));

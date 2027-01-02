@@ -7,10 +7,11 @@ export interface Seen { guests: number; plates: number; seats: number; confidenc
 
 /** Table à laquelle se rattache une personne ou une chaise. Une seule au plus, sinon -1. */
 export function nearest(b: Box, zones: Box[], person: boolean): number {
-  const pw = b.x2 - b.x1, ph = b.y2 - b.y1; let best = -1, top = 0;
+  const pw = b.x2 - b.x1, ph = b.y2 - b.y1; let best = -1, top = -0.1;
   zones.forEach((z, i) => {
     const w = z.x2 - z.x1, h = z.y2 - z.y1;
     if (pw < 0.2 * Math.min(w, h * 3)) return; // bien plus petit que la table : quelqu'un au loin
+    if (person && pw > 1.3 * w) return; // bien plus large que la table : quelqu'un devant, pas à cette table
     if (person && b.y2 < z.y1 - 0.12 * ph) return; // entièrement au-dessus du plateau
     if (person && b.y2 > z.y2 + 0.6 * ph) return; // pieds loin devant la table : quelqu'un passe près de la caméra
     const mx = 0.35 * pw + 0.08 * w, my = 0.2 * ph, e = { x1: z.x1 - mx, y1: z.y1 - my, x2: z.x2 + mx, y2: z.y2 + my }, near = inside(b, e);

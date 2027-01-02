@@ -1,0 +1,15 @@
+.eye{border-radius:18px;overflow:hidden;background:var(--dark)}
+.eye canvas{display:block;max-width:100%;max-height:74vh;margin:auto;cursor:pointer}
+.eye canvas.draw{cursor:crosshair;touch-action:none}
+.video .bar{margin:0}
+.file{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:10px;background:var(--ink);color:var(--dark);font-size:16px;cursor:pointer}
+.file input{position:absolute;width:1px;min-height:0;height:1px;padding:0;opacity:0}.file:focus-within{outline:3px solid var(--first);outline-offset:2px}
+.drop{min-height:min(60vh,480px);place-content:center;justify-items:center;text-align:center;padding:32px 20px;border:2px dashed var(--line)}.drop p{max-width:56ch}.drop .acts{justify-content:center}
+.drop.over{border-color:var(--first);background:var(--pan2)}
+.counts i.sq{border:3px solid;border-radius:4px;background:none}
+.video .first button{background:#fff8d6;color:var(--dark)}.video .first button.go{background:var(--dark);color:var(--ink)}.video .first select{color:var(--ink)}
+.cell{background:#f5faf8;color:var(--dark);border-radius:30px;padding:20px 18px 24px;display:grid;gap:12px;box-shadow:0 0 0 7px #051a20}
+.sms{background:#c9f3de;border-radius:6px 18px 18px 18px;padding:12px 14px;display:grid;gap:6px;justify-items:start;animation:sms .35s ease-out}.sms button{background:var(--dark);color:var(--ink)}
+@keyframes sms{from{transform:translateY(14px) scale(.96);opacity:0}}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{padding-inline:12px}
+@media(prefers-reduced-motion:reduce){.sms{animation:none}}
