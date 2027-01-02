@@ -20,7 +20,7 @@ export const READS = { seat: 3, leave: 6, clean: 6 };
 function cell(s: State, t: Table) { return t.status === 'free' ? 'f' : t.status === 'dirty' ? 'd' : t.visitedAt != null ? 's' : isLate(s, t) ? 'r' : 'a'; }
 export const readyText = (q: Pick<Party, 'table' | 'booked'>) => `Votre table ${q.table} vous attend. Nous la gardons ${q.booked == null ? '10 minutes' : "jusqu'à 15 minutes après l'heure réservée"}.`;
 export function newTable(id: number, seats: number): Table {
-  return { id, seats, status: 'free', since: 0, guests: 0, visitedAt: null, lastVisitAt: -999, phase: 0, phaseAt: 0, call: null, claimedBy: null, heldFor: null, warned: false, escalated: false, manual: false, nextAt: null, check: false, mood: null, unhappy: false };
+  return { id, seats, status: 'free', since: 0, guests: 0, visitedAt: null, lastVisitAt: -999, visits: 0, phase: 0, phaseAt: 0, call: null, claimedBy: null, heldFor: null, warned: false, escalated: false, manual: false, nextAt: null, check: false, mood: null, unhappy: false };
 }
 export function newState(layout: Layout = TEMPLATES.bistrot, o: { demo?: boolean; now?: number } = {}): State {
   const now = o.now ?? 20 * 3600 + 14 * 60, demo = o.demo ?? true;
@@ -32,10 +32,11 @@ export function newState(layout: Layout = TEMPLATES.bistrot, o: { demo?: boolean
   };
 }
 
+const TALLY = { n: 0, wait: 0, late: 0, stays: 0, time: 0, visits: 0 };
 /** Complète un état enregistré par une version plus ancienne. */
 export function upgrade(s: State): State {
   const d = newState(s.layout, { demo: s.demo, now: s.now });
-  return { ...d, ...s, stats: { ...d.stats, ...s.stats }, settings: { ...d.settings, ...s.settings }, tables: s.tables.map((t) => ({ ...newTable(t.id, t.seats), ...t })), queue: s.queue.map((q) => ({ ...q, code: q.code ?? newCode(), coming: q.coming ?? false, sms: q.sms ?? 'none', booked: q.booked ?? null })) };
+  return { ...d, ...s, stats: { ...d.stats, ...s.stats, byTable: Object.fromEntries(Object.entries(s.stats?.byTable ?? {}).map(([id, b]) => [id, { ...TALLY, ...b }])) }, settings: { ...d.settings, ...s.settings }, tables: s.tables.map((t) => ({ ...newTable(t.id, t.seats), ...t })), queue: s.queue.map((q) => ({ ...q, code: q.code ?? newCode(), coming: q.coming ?? false, sms: q.sms ?? 'none', booked: q.booked ?? null })) };
 }
 
 /** Règles du service. Ne connaît ni React ni le réseau : le navigateur et le serveur utilisent la même classe. */
@@ -69,13 +70,13 @@ export class Engine {
         if (t?.status !== 'busy') return;
         if (t.visitedAt == null) { t.visitedAt = s.now; s.stats.waits.push(s.now - t.since); const b = this.tally(t.id); b.n++; b.wait += s.now - t.since; if (s.stats.waits.length > 60) s.stats.waits.shift(); }
         if (t.call?.kind === 'addition') { t.phase = 4; t.phaseAt = s.now; }
-        t.unhappy = false; t.nextAt = null; t.call = null; t.claimedBy = null; t.lastVisitAt = s.now;
+        t.unhappy = false; t.nextAt = null; t.call = null; t.claimedBy = null; t.lastVisitAt = s.now; t.visits++;
         return this.log(`Table ${t.id} : un serveur est passé`);
       case 'claim': if (t && SERVERS.includes(a.by) && t.status !== 'free') t.claimedBy = t.claimedBy === a.by ? null : a.by; return;
       case 'phase': {
         if (t?.status !== 'busy') return;
         const p = Math.round(clamp(a.phase, 0, PHASES.length - 1));
-        if (t.visitedAt == null) this.apply({ type: 'visit', table: t.id });
+        if (t.visitedAt == null) this.apply({ type: 'visit', table: t.id }); else if (p > t.phase) t.visits++;
         t.phase = p; t.phaseAt = s.now; t.nextAt = null; if (p === 4) t.call = null; return;
       }
       case 'call': {
@@ -91,6 +92,7 @@ export class Engine {
         const stay = s.now - t.since, n = t.guests, i = band(n);
         if (stay > 20 * MIN) s.settings.mealMinutes[i] = Math.round(0.9 * s.settings.mealMinutes[i] + (0.1 * stay) / MIN);
         s.stats.revenue += n * s.settings.ticket; s.stats.covers += n; s.stats.turns++;
+        { const b = this.tally(t.id); b.stays++; b.time += stay; b.visits += t.visits; }
         Object.assign(t, { status: 'dirty', since: s.now, call: null, claimedBy: null, nextAt: null, check: false, unhappy: false });
         return this.log(`Table ${t.id} : ${people(n)} ${n > 1 ? 'parties' : 'partie'}, à débarrasser`);
       }
@@ -119,7 +121,7 @@ export class Engine {
   }
 
   private party(name: string, size: unknown, code = newCode(), booked: number | null = null): Party { return { id: this.state.seq++, name, size: Math.round(clamp(size, 1, 20)), at: this.state.now, status: 'waiting', table: null, notifiedAt: 0, seatAt: 0, code, coming: false, sms: 'none', booked }; }
-  private tally(id: number) { return (this.state.stats.byTable[id] ??= { n: 0, wait: 0, late: 0 }); }
+  private tally(id: number) { return (this.state.stats.byTable[id] ??= { ...TALLY }); }
   /** Heure jusqu'à laquelle la table reste gardée. */
   static until(q: Party) { return Math.max(q.notifiedAt + 10 * MIN, q.booked == null ? 0 : q.booked + BOOKING.after); }
 
@@ -207,7 +209,7 @@ export class Engine {
     if (due(() => Math.max(s.now + this.R(30, 240), t.phaseAt + (t.phase > 3 ? this.R(6, 9) * MIN : mealSeconds(s, t.guests) * part * this.R(0.8, 1.25))))) {
       if (t.phase > 3) { if (!t.mood && this.rand() < 0.5) { const bad = t.warned && this.rand() < 0.6; this.apply({ type: 'feedback', table: t.id, mood: bad ? 'bad' : this.rand() < 0.75 ? 'good' : 'ok' }); if (bad) return; } this.apply({ type: 'leave', table: t.id }); }
       else if (t.phase === 3) this.apply({ type: 'call', table: t.id, kind: 'addition', pay: this.rand() < 0.8 ? 'carte' : 'especes', auto: true });
-      else { t.phase++; t.phaseAt = s.now; t.lastVisitAt = s.now; }
+      else { t.phase++; t.phaseAt = s.now; t.lastVisitAt = s.now; t.visits++; }
     } else if (t.phase < 3 && this.rand() < dt / (60 * MIN)) this.apply({ type: 'call', table: t.id, kind: KINDS[[0, 2, 3][Math.floor(this.rand() * 3)]], auto: true });
   }
 
