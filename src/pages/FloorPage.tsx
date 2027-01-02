@@ -10,7 +10,7 @@ import Stage from '../ui/Stage';
 import TableSheet from '../ui/TableSheet';
 
 const LiveScene = lazy(() => import('../scene/LiveScene'));
-export const DONE = { visit: "C'est fait", clean: 'Table propre', checked: 'Vérifié' };
+export const DONE = { visit: "C'est fait", clean: 'Table propre', checked: 'Vérifié', found: 'Mis de côté' };
 const VIEWS: Record<View | 'plan', [string, string]> = {
   libre: ['Vue 3D', 'Glissez pour tourner, pincez ou utilisez la molette pour zoomer. Touchez une table pour agir.'],
   camera: ['Caméra', "Ce que verrait votre caméra. L'état affiché vient du service, il n'est pas lu dans l'image."],

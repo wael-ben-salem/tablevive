@@ -7,7 +7,10 @@ export const SIZE = 640;
 export const PERSON = 0, TABLE = 60, CHAIR = 56, BENCH = new Set([13, 57]);
 /** Bouteille, verres, couverts, bol et nourriture. COCO n'a pas de classe « assiette ». */
 export const isDish = (c: number) => c >= 39 && c <= 55;
-const minScore = (c: number) => (c === PERSON ? 0.35 : c === TABLE || isDish(c) ? 0.25 : c === CHAIR || BENCH.has(c) ? 0.3 : Infinity);
+/** Objets personnels qu'un client peut oublier, avec leur nom dans OBJECTS. Sac à dos, sac à main et valise sont réunis : le modèle hésite entre eux. */
+export const THINGS: Record<number, string> = { 24: 'sac', 25: 'parapluie', 26: 'sac', 28: 'sac', 63: 'ordinateur', 67: 'téléphone' };
+/* Un sac est petit et souvent mal vu. Seuil bas, car l'alerte demande plusieurs lectures. */
+const minScore = (c: number) => (c in THINGS ? (c < 30 ? 0.2 : 0.35) : c === PERSON ? 0.35 : c === TABLE || isDish(c) ? 0.25 : c === CHAIR || BENCH.has(c) ? 0.3 : Infinity);
 
 const area = (b: Box) => (b.x2 - b.x1) * (b.y2 - b.y1);
 export const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
@@ -30,12 +33,14 @@ export function prepare(px: Uint8ClampedArray, w: number, h: number): { input: F
 }
 
 /** Sortie du modèle vers des boîtes en pixels de l'image, sans doublons. */
-export function decode(out: Float32Array, scale: number): Det[] {
+/** Sous ce seuil, une personne ne compte que si on la suivait déjà : souvent quelqu'un à moitié caché. */
+const WEAK = 0.12;
+export function decode(out: Float32Array, scale: number, weak = false): Det[] {
   const all: Det[] = []; let p = 0;
   for (const step of [8, 16, 32]) for (let y = 0; y < SIZE / step; y++) for (let x = 0; x < SIZE / step; x++, p += 85) {
     if (out[p + 4] < 0.1) continue;
     let c = 0; for (let k = 1; k < 80; k++) if (out[p + 5 + k] > out[p + 5 + c]) c = k;
-    const s = out[p + 4] * out[p + 5 + c]; if (s < minScore(c)) continue;
+    const s = out[p + 4] * out[p + 5 + c]; if (weak ? c !== PERSON || s < WEAK || s >= minScore(c) : s < minScore(c)) continue;
     const cx = ((out[p] + x) * step) / scale, cy = ((out[p + 1] + y) * step) / scale, w = (Math.exp(out[p + 2]) * step) / scale, h = (Math.exp(out[p + 3]) * step) / scale;
     all.push({ c, s, x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2 });
   }

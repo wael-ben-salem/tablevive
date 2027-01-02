@@ -6,6 +6,6 @@ export const span = (s: number) => { const m = Math.max(0, Math.round(s / 60)); 
 export const people = (n: number) => `${n} personne${n > 1 ? 's' : ''}`;
 /** Compte à rebours avant l'alerte, puis retard. */
 export const countdown = (s: State, t: Table) => { const r = s.settings.delay * 60 - (s.now - t.since); return r > 0 ? mmss(Math.ceil(r)) : `Retard ${mmss(-r)}`; };
-export const urgent = (s: State, t: Table) => (isLate(s, t) || !!t.call) && !t.claimedBy;
+export const urgent = (s: State, t: Table) => (isLate(s, t) || !!t.call || !!t.forgotten) && !t.claimedBy;
 const CALL = { serveur: 'appel', addition: 'addition', eau: 'eau', pain: 'pain' };
-export function tableLabel(s: State, t: Table) { return `T${t.id} ` + (t.check ? 'à vérifier' : t.status === 'free' ? (t.heldFor ? 'réservée' : 'libre') : t.status === 'dirty' ? 'débarrasser' : t.call ? CALL[t.call.kind] : t.visitedAt == null ? countdown(s, t) : span(s.now - t.since)); }
+export function tableLabel(s: State, t: Table) { return `T${t.id} ` + (t.check ? 'à vérifier' : t.forgotten ? 'objet oublié' : t.status === 'free' ? (t.heldFor ? 'réservée' : 'libre') : t.status === 'dirty' ? 'débarrasser' : t.call ? CALL[t.call.kind] : t.visitedAt == null ? countdown(s, t) : span(s.now - t.since)); }

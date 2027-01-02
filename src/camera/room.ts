@@ -1,15 +1,22 @@
 /* De ce que voit la caméra à des lectures par table. Sans DOM ni réseau. */
+import type { Top } from './top';
 import type { Reading } from '../domain/types';
-import { BENCH, CHAIR, PERSON, TABLE, inside, iou, isDish, overlap, type Box, type Det } from './vision';
+import { BENCH, CHAIR, PERSON, TABLE, THINGS, inside, iou, isDish, overlap, type Box, type Det } from './vision';
 
-export interface Zone extends Box { key: number; /** Numéro dans TableVive, choisi par un humain. */ table: number | null; byHand: boolean }
-export interface Seen { guests: number; plates: number; seats: number; confidence: number; /** Quelqu'un passe devant : on ne sait pas. */ hidden: boolean }
+export interface Zone extends Fenced { /** Contour du plateau, lu dans l'image. */ top?: Top; key: number; /** Numéro dans TableVive, choisi par un humain. */ table: number | null; byHand: boolean }
+export interface Seen { guests: number; plates: number; seats: number; confidence: number; /** Quelqu'un passe devant : on ne sait pas. */ hidden: boolean; /** Objets personnels sans personne dessus. */ left: string[] }
+
+export interface Pt { x: number; y: number }
+/** Zone tracée à la main autour d'une table et de ses chaises. Elle remplace alors l'attribution automatique. */
+export interface Fenced extends Box { poly?: Pt[] }
+export function within(p: Pt, poly: Pt[]) { let on = false; poly.forEach((a, i) => { const b = poly[(i || poly.length) - 1]; if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on; }); return on; }
 
 /** Table à laquelle se rattache une personne ou une chaise. Une seule au plus, sinon -1. */
-export function nearest(b: Box, zones: Box[], person: boolean): number {
+export function nearest(b: Box, zones: Fenced[], person: boolean): number {
+  const drawn = zones.findIndex((z) => z.poly && within({ x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 }, z.poly)); if (drawn >= 0) return drawn;
   const pw = b.x2 - b.x1, ph = b.y2 - b.y1; let best = -1, top = -0.1;
   zones.forEach((z, i) => {
-    const w = z.x2 - z.x1, h = z.y2 - z.y1;
+    if (z.poly) return; const w = z.x2 - z.x1, h = z.y2 - z.y1;
     if (pw < 0.2 * Math.min(w, h * 3)) return; // bien plus petit que la table : quelqu'un au loin
     if (person && pw > 1.3 * w) return; // bien plus large que la table : quelqu'un devant, pas à cette table
     if (person && b.y2 < z.y1 - 0.12 * ph) return; // entièrement au-dessus du plateau
@@ -21,9 +28,31 @@ export function nearest(b: Box, zones: Box[], person: boolean): number {
   return best;
 }
 
+/** Table où se trouve un objet : dessus, sur une chaise ou au pied. */
+export function thingAt(b: Box, zones: Fenced[]): number {
+  const x = (b.x1 + b.x2) / 2, y = (b.y1 + b.y2) / 2; let best = -1, near = 1.3;
+  zones.forEach((z, i) => { if (z.poly) { if (near > 0 && within({ x, y }, z.poly)) { near = 0; best = i; } return; } const w = z.x2 - z.x1, h = z.y2 - z.y1; if (overlap(b, z) > 0.4 * w * h) return; /* presque toute la table : un plateau sombre pris pour un ordinateur */ const far = Math.hypot((x - (z.x1 + z.x2) / 2) / (0.85 * w), (y - (z.y1 + z.y2) / 2) / (0.6 * h + 0.25 * w)); if (far < near) { near = far; best = i; } }); return best;
+}
+
+/** Objet posé près d'une table, sans personne contre lui. */
+export interface Thing extends Box { name: string; zone: number }
+/** Dernier propriétaire vu d'un objet : la table de la personne qui le touchait. */
+export interface Claim extends Box { zone: number; age: number }
+/** Un objet contre quelqu'un est à lui. S'il touchait un client d'une autre table, il reste à ce client, même quand la caméra perd la personne un instant. */
+export function things(zones: Fenced[], dets: Det[], claims: Claim[] = []): Thing[] {
+  const people = dets.filter((d) => d.c === PERSON), out: Thing[] = []; for (const c of claims) c.age++;
+  for (const d of dets) {
+    if (!(d.c in THINGS)) continue;
+    const owner = people.find((p) => { const mx = 0.25 * (p.x2 - p.x1), my = 0.15 * (p.y2 - p.y1); return overlap(d, { x1: p.x1 - mx, y1: p.y1 - my, x2: p.x2 + mx, y2: p.y2 + my }) > 0; }), old = claims.find((c) => iou(c, d) > 0.35);
+    if (owner) { const at = nearest(owner, zones, true), c = { x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2, zone: at, age: 0 }; if (old) Object.assign(old, c); else claims.push(c); continue; }
+    const zone = thingAt(d, zones); if (zone < 0 || (old && old.age < 40 && old.zone >= 0 && old.zone !== zone)) continue; if (!out.some((o) => iou(o, d) > 0.5)) out.push({ x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2, name: THINGS[d.c], zone });
+  }
+  return out;
+}
+
 /** Ce qui se passe à chaque table sur une image. */
-export function observe(zones: Box[], dets: Det[]): Seen[] {
-  const guests = zones.map((): Det[] => []), chairs = zones.map((): Det[] => []), plates = zones.map(() => 0), others: Det[] = [];
+export function observe(zones: Fenced[], dets: Det[], put: Thing[] = things(zones, dets)): Seen[] {
+  const guests = zones.map((): Det[] => []), chairs = zones.map((): Det[] => []), plates = zones.map(() => 0), left = zones.map((_, i) => put.filter((t) => t.zone === i).map((t) => t.name)), others: Det[] = [];
   for (const d of dets) {
     if (d.c === PERSON) { const i = nearest(d, zones, true); if (i < 0) others.push(d); else guests[i].push(d); }
     else if (d.c === CHAIR || BENCH.has(d.c)) { const i = nearest(d, zones, false); if (i >= 0) chairs[i].push(d); }
@@ -32,7 +61,7 @@ export function observe(zones: Box[], dets: Det[]): Seen[] {
   return zones.map((z, i) => {
     const n = guests[i].length, empty = chairs[i].filter((c) => !guests[i].some((g) => inside(c, g) > 0.45)), seats = n + empty.reduce((s, c) => s + (BENCH.has(c.c) ? 2 : 1), 0);
     const size = (z.x2 - z.x1) * (z.y2 - z.y1), hidden = n === 0 && others.some((o) => overlap(o, z) > 0.7 * size);
-    return { guests: n, plates: plates[i], seats, confidence: n ? Math.min(1, Math.max(...guests[i].map((g) => g.s)) + 0.15) : 0.9, hidden };
+    return { guests: n, plates: plates[i], seats, confidence: n ? Math.min(1, Math.max(...guests[i].map((g) => g.s)) + 0.15) : 0.9, hidden, left: left[i] };
   });
 }
 
@@ -71,13 +100,16 @@ export class Finder {
 export const EVERY = 5000;
 export class Counter {
   private seen: Seen[][];
+  private claims: Claim[] = [];
+  /** Objets de la dernière image. */
+  things: Thing[] = [];
   constructor(private zones: Zone[]) { this.seen = zones.map(() => []); }
-  push(dets: Det[]) { observe(this.zones, dets).forEach((o, i) => { if (!o.hidden) this.seen[i].push(o); }); }
+  push(dets: Det[]) { this.things = things(this.zones, dets, this.claims); this.claims = this.claims.filter((c) => c.age < 200); observe(this.zones, dets, this.things).forEach((o, i) => { if (!o.hidden) this.seen[i].push(o); }); }
   read(): Required<Reading>[] {
     return this.zones.flatMap((z, i) => {
       const a = this.seen[i]; this.seen[i] = []; if (z.table == null || !a.length) return [];
       const guests = median(a.map((o) => o.guests)), same = a.filter((o) => o.guests > 0 === guests > 0);
-      return [{ id: z.table, guests, plates: median(a.map((o) => o.plates)), confidence: Math.round(median(same.map((o) => o.confidence)) * 100) / 100 }];
+      return [{ id: z.table, guests, plates: median(a.map((o) => o.plates)), confidence: Math.round(median(same.map((o) => o.confidence)) * 100) / 100, left: [...new Set(a.flatMap((o) => o.left))].filter((n) => a.filter((o) => o.left.includes(n)).length * 2 >= a.length) }];
     });
   }
 }

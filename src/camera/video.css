@@ -13,3 +13,5 @@
 @keyframes sms{from{transform:translateY(14px) scale(.96);opacity:0}}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{padding-inline:12px}
 @media(prefers-reduced-motion:reduce){.sms{animation:none}}
+.kp.four{grid-template-columns:1fr 1fr;gap:12px 18px;margin:0}.kp.four>div{display:grid;align-content:start}.kp.four b{font-size:28px}
+#plan-video .plan{height:auto;max-height:420px;border-radius:12px}

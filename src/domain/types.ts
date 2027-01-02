@@ -10,6 +10,8 @@ export interface Table {
   id: number; seats: number; status: TableStatus;
   since: number; guests: number;
   visitedAt: number | null; lastVisitAt: number;
+  /** Passages de l'équipe depuis l'arrivée de ces clients. */
+  visits: number;
   phase: number; phaseAt: number;
   call: Call | null; claimedBy: string | null;
   heldFor: number | null;
@@ -22,6 +24,8 @@ export interface Table {
   check: boolean;
   /** Avis donné avant le départ, une fois par groupe. */
   mood: Mood | null;
+  /** Objet laissé par les derniers clients, vu par la caméra. */
+  forgotten: string | null;
   /** Client déçu : quelqu'un doit aller le voir. */
   unhappy: boolean;
 }
@@ -37,7 +41,7 @@ export interface Party { id: number; name: string; size: number; at: number; sta
 export interface Booking { id: number; name: string; size: number; at: number }
 export interface Frame { at: number; cells: string }
 export interface Settings { delay: number; escalate: number; mealMinutes: [number, number, number]; currency: string; ticket: number; sound: boolean; rush: 'calme' | 'normal' | 'rush' }
-export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[]; moods: Record<Mood, number>; byTable: Record<number, { n: number; wait: number; late: number }> }
+export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[]; moods: Record<Mood, number>; byTable: Record<number, { n: number; wait: number; late: number; /** Groupes repartis, secondes à table et passages, cumulés. */ stays: number; time: number; visits: number }> }
 export interface LogLine { at: number; text: string }
 export interface Message { at: number; to: string; text: string }
 export interface State {
@@ -48,10 +52,11 @@ export interface State {
   history: Frame[];
   seq: number; nextArrival: number; stats: Stats; settings: Settings; week: [sales: number, hours: number][];
 }
-export interface Reading { id: number; guests: number; plates?: number; confidence?: number }
+export interface Reading { id: number; guests: number; plates?: number; confidence?: number; /** Objets personnels vus à cette table, parmi OBJECTS. */ left?: string[] }
+export const OBJECTS = ['sac', 'parapluie', 'ordinateur', 'téléphone'];
 export type Action =
   | { type: 'seat'; table: number; guests: number; auto?: boolean }
-  | { type: 'visit' | 'leave' | 'clean' | 'uncall' | 'checked'; table: number }
+  | { type: 'visit' | 'leave' | 'clean' | 'uncall' | 'checked' | 'found'; table: number }
   | { type: 'claim'; table: number; by: string }
   | { type: 'phase'; table: number; phase: number }
   | { type: 'call'; table: number; kind: CallKind; pay?: 'carte' | 'especes'; split?: number; auto?: boolean }
