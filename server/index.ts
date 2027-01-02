@@ -13,6 +13,7 @@ import { aiLabel, aiOn, askAi } from './ai';
 import { carry } from '../src/domain/journal';
 import { sendSms, smsLabel, smsMode } from './sms';
 import { guestMay, guestView, lineMay, parseAction } from '../src/domain/access';
+import { isOrderAction } from '../src/domain/orders';
 import { cleanLayout } from '../src/domain/layout';
 import type { State } from '../src/domain/types';
 
@@ -26,7 +27,7 @@ function load(): State {
   try { const s = JSON.parse(readFileSync(FILE, 'utf8')) as State & { savedAt: number }, l = cleanLayout(s.layout); if (!l) return fresh();
     /* On reprend le service après un redémarrage court ; au-delà, on garde le restaurant, ses réglages et les réservations à venir. */
     if (Date.now() - s.savedAt < 6 * 3600e3) { s.now += DEMO ? 0 : (Date.now() - s.savedAt) / 1000; return upgrade(s); }
-    const n = Object.assign(fresh(l), { settings: s.settings, week: s.week }), shift = n.now - s.now - (Date.now() - s.savedAt) / 1000;
+    const n = Object.assign(fresh(l), { settings: s.settings, week: s.week, menu: s.menu }), shift = n.now - s.now - (Date.now() - s.savedAt) / 1000;
     if (!DEMO) n.bookings = (s.bookings ?? []).map((b) => ({ ...b, at: Math.round(b.at + shift) })).filter((b) => b.at > n.now - 900);
     return carry(s, upgrade(n)); } catch { return fresh(); }
 }
@@ -48,7 +49,10 @@ const sentDays = new WeakMap<WebSocket, State['days']>();
 function staffState(w: WebSocket) { const { days, ...rest } = engine.state; if (sentDays.get(w) === days) return rest; sentDays.set(w, days); return engine.state; }
 type Client = { role: 'staff' } | { role: 'guest'; table: number } | { role: 'line'; code: string };
 const clients = new Map<WebSocket, Client>();
-function sendTo(w: WebSocket, c: Client) { if (w.readyState === 1) w.send(JSON.stringify(c.role === 'staff' ? { state: staffState(w), canUndo: engine.canUndo, sms: smsMode, ai: aiOn } : c.role === 'line' ? { line: lineView(engine.state, c.code) } : { state: guestView(engine.state, c.table) })); }
+/* La carte peut être longue : elle n'est renvoyée que si elle a changé. */
+const menus = new WeakMap<WebSocket, number>();
+function light<T extends Pick<State, 'menu'>>(w: WebSocket, s: T) { if (menus.get(w) === s.menu.rev) return { ...s, menu: undefined }; menus.set(w, s.menu.rev); return s; }
+function sendTo(w: WebSocket, c: Client) { if (w.readyState === 1) w.send(JSON.stringify(c.role === 'staff' ? { state: light(w, staffState(w)), canUndo: engine.canUndo, sms: smsMode, ai: aiOn } : c.role === 'line' ? { line: lineView(engine.state, c.code) } : { state: light(w, guestView(engine.state, c.table)) })); }
 const broadcast = () => { forget(); dirty = true; for (const [w, c] of clients) sendTo(w, c); };
 engine.onNotice = (notice) => { for (const [w, c] of clients) if (c.role === 'staff' && w.readyState === 1) w.send(JSON.stringify({ notice })); };
 
@@ -107,7 +111,7 @@ new WebSocketServer({ server: http, path: '/ws', maxPayload: 1e5 }).on('connecti
       if (c.role === 'line') { const t = (joins.get(ip) ?? []).filter((x) => Date.now() - x < 600000); if (t.length >= 10) return; joins.set(ip, [...t, Date.now()]); }
       else { a.code = newCode(); const to = smsMode === 'off' ? null : toE164((m.action as { phone?: unknown }).phone); if (to) phones.set(a.code, to); engine.dispatch(a); const q = engine.state.queue.find((x) => x.code === a.code); if (q?.status === 'waiting' && to) q.sms = 'planned'; return broadcast(); }
     }
-    engine.dispatch(a); broadcast();
+    engine.dispatch(a); broadcast(); if (isOrderAction(a)) save();
   });
 });
 

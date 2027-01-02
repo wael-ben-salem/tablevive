@@ -5,7 +5,9 @@ Application de salle pour restaurant : plus personne n'est oublié à table.
 - **Salle** : vue 3D animée, vue de la caméra, plan vu de dessus. Vert : libre. Rouge : occupée. Orange : à débarrasser.
 - **Mon restaurant** : éditeur 3D. On place tables, murs, bar, plantes, entrée et caméra, puis on ouvre le service. L'éditeur signale les tables inaccessibles, trop serrées ou hors du champ de la caméra.
 - **Serveur** : ce qui est urgent d'abord, « Je m'en occupe », « C'est fait ». Annonces vocales au choix, appareil par appareil.
-- **Client** : un QR code par table pour appeler, demander l'eau, le pain ou l'addition (carte ou espèces, partagée ou non). Il donne son avis avant de partir : s'il est déçu, l'équipe est prévenue tout de suite.
+- **Cuisine** : les commandes arrivent à l'écran, de la plus ancienne à la plus récente, pour la cuisine, le bar ou les deux. « Prêt » prévient les serveurs.
+- **Carte** : plats, prix, allergènes, plats épuisés. Les téléphones des clients suivent aussitôt.
+- **Client** : un QR code par table pour voir la carte, commander, appeler, demander l'eau, le pain ou l'addition (carte ou espèces, partagée ou non). Il donne son avis avant de partir : s'il est déçu, l'équipe est prévenue tout de suite.
 - **Accueil** : file d'attente, temps estimé, table gardée 10 minutes. Le client s'inscrit seul par QR code et suit sa place en direct, ou reçoit un SMS. Les réservations passent en tête de file 20 minutes avant l'heure.
 - **Patron** : ventes comparées aux heures travaillées, attente moyenne, retards, avis, tables les plus oubliées, film du service. Un assistant répond aux questions à partir des chiffres, et une prévision conseille le nombre de serveurs.
 
@@ -55,6 +57,8 @@ src/domain/    règles du service, sans React ni réseau
   forecast.ts    prévision d'affluence et serveurs à prévoir
   assistant.ts   questions du patron et réponses tirées de l'historique
   phone.ts       numéros de mobile et alphabet des SMS
+  menu.ts        carte, prix et allergènes
+  orders.ts      commandes : table, cuisine, service
   access.ts      ce qu'un client a le droit de voir et de faire
 src/store/     état partagé de l'application et de l'éditeur
 src/services/  sauvegarde, son, base de claude.ai
@@ -67,6 +71,20 @@ tests/         tests
 ```
 
 Le navigateur et le serveur utilisent le même moteur (`src/domain/engine.ts`). Sans serveur, l'application tourne seule dans le navigateur.
+
+## Commander par QR code
+
+1. Dans « Carte », ajoutez vos plats, puis cochez « Prendre les commandes par QR code ». La carte d'un vrai service est vide au départ ; celle de la démonstration est un exemple.
+2. Ouvrez « Cuisine » sur un écran ou une tablette, et touchez-le une fois pour autoriser le son.
+3. Installez les clients sur leur table dans « Salle ». Ils scannent, choisissent et envoient. Une table libre voit la carte mais ne peut pas commander.
+4. La cuisine touche « Prêt », le serveur voit « À servir », puis touche « Servi ». Le client suit tout sur son téléphone.
+
+- Le client peut annuler tant que la préparation n'a pas commencé. Après une coupure du réseau, renvoyer la commande ne la compte pas deux fois.
+- Si un plat est épuisé ou change de prix pendant le choix, la commande ne part pas sans nouvelle vérification.
+- Les commandes terminées et leurs précisions sont effacées 10 minutes après le départ du groupe.
+- Il n'y a ni paiement ni caisse : le total affiché ne remplace pas l'addition.
+
+En France, [les restaurants](https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/restaurants-droits-et-obligations-des-professionnels) doivent afficher des prix service compris et l'origine des viandes, et un QR code seul ne suffit pas : gardez une carte papier. Les [14 allergènes](https://www.ghr.fr/reglementation-fiscalite/les-obligations-dans-les-restaurants/les-allergenes-l-information-obligatoire) doivent être indiqués par écrit pour chaque plat : TableVive cache aux clients tout plat dont les allergènes ne sont pas renseignés. L'exactitude de la carte reste de la responsabilité du restaurant.
 
 ## Envoyer de vrais SMS
 
