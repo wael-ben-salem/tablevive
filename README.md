@@ -7,7 +7,7 @@ Application de salle pour restaurant : plus personne n'est oublié à table.
 - **Serveur** : ce qui est urgent d'abord, « Je m'en occupe », « C'est fait ». Annonces vocales au choix, appareil par appareil.
 - **Client** : un QR code par table pour appeler, demander l'eau, le pain ou l'addition (carte ou espèces, partagée ou non). Il donne son avis avant de partir : s'il est déçu, l'équipe est prévenue tout de suite.
 - **Accueil** : file d'attente, temps estimé, table gardée 10 minutes. Le client s'inscrit seul par QR code et suit sa place en direct, ou reçoit un SMS. Les réservations passent en tête de file 20 minutes avant l'heure.
-- **Patron** : ventes comparées aux heures travaillées, attente moyenne, retards, avis, tables les plus oubliées, film du service.
+- **Patron** : ventes comparées aux heures travaillées, attente moyenne, retards, avis, tables les plus oubliées, film du service. Un assistant répond aux questions à partir des chiffres, et une prévision conseille le nombre de serveurs.
 
 ## Démarrer
 
@@ -51,6 +51,9 @@ src/domain/    règles du service, sans React ni réseau
   paths.ts       circulation entre les tables
   fusion.ts      plusieurs caméras réunies sur un seul plan
   checks.ts      vérifications du plan et champ de la caméra
+  journal.ts     historique du service, jour par jour
+  forecast.ts    prévision d'affluence et serveurs à prévoir
+  assistant.ts   questions du patron et réponses tirées de l'historique
   phone.ts       numéros de mobile et alphabet des SMS
   access.ts      ce qu'un client a le droit de voir et de faire
 src/store/     état partagé de l'application et de l'éditeur
@@ -101,6 +104,28 @@ Créez un compte sur [Brevo](https://www.brevo.com), achetez des crédits SMS, c
 Le client reçoit un seul SMS, quand sa table est prête. Si l'envoi échoue, l'équipe est prévenue pour appeler le groupe de vive voix. `SMS_TEST=1` écrit les SMS dans la console sans rien envoyer, et `SMS_MAX_PER_DAY` limite le nombre d'envois.
 
 Dans TableVive, le numéro reste en mémoire et il est effacé après l'envoi. Il n'est ni enregistré ni affiché. Ne mettez jamais le mot de passe ou la clé sur GitHub : `.env` est ignoré par git.
+
+## Assistant du patron et prévision
+
+L'onglet « Patron » répond à des questions comme « Pourquoi samedi était lent ? », « Combien de serveurs samedi prochain ? » ou « Quelles tables attendent le plus ? ». C'est gratuit : les calculs se font dans l'application et rien n'est envoyé.
+
+- **Historique** : chaque journée est résumée en totaux, par heure et par table, et gardée 120 jours dans `data/`. Un service qui finit après minuit compte pour la veille, jusqu'à 5 h. Aucun nom n'y figure. La démonstration montre six semaines simulées, toujours signalées comme telles.
+- **Réponses** : une journée est comparée aux mêmes jours de la semaine. L'assistant cite les écarts, pas des preuves, et dit ce qui lui manque. Il ne comprend que les questions sur le restaurant, par mots-clés.
+- **Prévision** : moyenne des mêmes jours sur 8 semaines, avec une marge, à partir de 3 journées mesurées. Les réservations comptent comme un minimum. Ni la météo ni les événements ne sont pris en compte ; les jours fériés sont signalés.
+- **Serveurs à prévoir** : clients présents en même temps, divisés par votre repère (20 au départ, à régler).
+- **À compléter** : dans « Compléter mes journées », notez le nombre de serveurs en salle et écartez les jours inhabituels.
+- **Pas de classement des serveurs** : rien n'est mesuré par personne.
+
+### En option : une IA externe, payante
+
+Pour des questions plus libres, mettez une clé créée sur [platform.claude.com](https://platform.claude.com) dans `ANTHROPIC_API_KEY`. Un bouton « Demander aussi à l'IA externe » apparaît alors. Rien ne part sans ce bouton. Chaque question envoie à Anthropic, hors de France, les totaux des 28 derniers jours, sans nom ni numéro.
+
+| `AI_MODEL` | Coût estimé par question | 10 questions par jour pendant un mois |
+| --- | --- | --- |
+| `claude-opus-5-6` | environ 0,05 $ | environ 15 $ |
+| `claude-haiku-5-5` | environ 0,001 $ | moins de 1 $ |
+
+Estimation aux tarifs de décembre 2026, pour environ 9 000 jetons lus et 600 écrits. Le serveur affiche les jetons réels après chaque question. `AI_MAX_PER_DAY` limite le nombre de questions.
 
 ## Essayer avec une vraie vidéo
 
@@ -170,6 +195,7 @@ Le modèle est [YOLOX-m](https://github.com/Megvii-BaseDetection/YOLOX) (Megvii,
 
 ## Ce qui n'existe pas encore
 
+- L'assistant et la prévision ont été essayés avec des journées simulées, pas encore avec un vrai restaurant. L'IA externe a été essayée avec un faux serveur, sans vraie clé.
 - Les SMS ont été essayés avec un faux téléphone et un faux Brevo, pas encore en vrai.
 - L'application pour montre : c'est un aperçu.
 - La caméra a été essayée avec des vidéos, pas encore dans un vrai restaurant. Les caméras réseau (RTSP) ne sont pas lues : il faut une caméra branchée à l'ordinateur.
