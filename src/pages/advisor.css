@@ -1,0 +1,16 @@
+.adv{margin-block:8px 44px}
+.adv .ask{display:flex;gap:10px}.adv .ask input{flex:1}
+.adv .chips{display:flex;flex-wrap:wrap;gap:8px}.adv .chips button{padding:6px 12px}
+.adv .said{font-size:20px;font-weight:700;line-height:1.25;text-wrap:balance}
+.adv .pts{display:grid;gap:8px;padding-left:20px;list-style:disc}.adv .pts li{display:list-item;border:0;padding:0}
+.adv .facts{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.adv .facts th{text-align:left;font-weight:500}.adv .facts td,.adv .facts thead th{text-align:right;padding-left:12px}.adv .facts thead th{font-size:14px;color:var(--soft)}
+.adv .facts tbody tr>*{padding-block:7px;border-top:1px solid var(--line)}.adv .facts tbody td{font-weight:700}.adv .facts tbody td.soft{font-weight:500}
+.adv .facts td{white-space:nowrap}
+.adv .ia{white-space:pre-wrap}
+.fore{display:grid}
+.fore li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:2px 16px;padding-block:10px;border-top:1px solid var(--line);align-items:center}.fore li:first-child{border:0;padding-top:0}
+.fore .track{position:relative;height:14px}.fore .track i{position:absolute;inset:0 auto 0 0;background:#5cc3e6;border-radius:0 4px 4px 0}.fore .track em{position:absolute;top:6px;height:2px;background:var(--ink);box-shadow:0 0 0 1px var(--bg)}
+.adv .per{grid-template-columns:minmax(0,1fr) 84px;align-items:center;font-size:16px}
+.adv summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.past li{display:grid;grid-template-columns:minmax(0,1fr) 72px auto;gap:12px;align-items:center;padding-block:6px}

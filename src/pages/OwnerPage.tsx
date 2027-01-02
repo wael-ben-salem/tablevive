@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { forgotten } from '../domain/estimate';
+import { forgotten, stays } from '../domain/estimate';
 import { dispatch, useRestaurant } from '../store/restaurant';
-import { mmss } from '../ui/format';
+import { mmss, span } from '../ui/format';
 import Replay from '../ui/Replay';
+import Advisor from './Advisor';
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 /** N'enregistre qu'en quittant le champ, pour ne pas gêner la saisie. */
 export function NumberField({ id, value, save, label, min = 0, max }: { id: string; value: number; save: (v: number) => void; label: string; min?: number; max?: number }) { const [t, set] = useState(String(value)); useEffect(() => set(String(value)), [value]); return <input id={id} type="number" min={min} max={max} aria-label={label} value={t} onChange={(e) => set(e.target.value)} onBlur={() => { if (t !== String(value)) save(Number(t)); set(String(value)); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />; }
@@ -10,10 +11,13 @@ export default function OwnerPage() {
   const s = useRestaurant((x) => x.state), c = s.settings.currency, money = (n: number) => `${Math.round(n).toLocaleString('fr-FR')}\u00a0${c}`, rate = s.week.map(([v, h]) => (h ? v / h : 0)), open = rate.map((_, i) => i).filter((i) => s.week[i][1] > 0).sort((a, b) => rate[b] - rate[a]), hi = open[0], lo = open.at(-1)!, many = open.length > 1 && hi !== lo;
   const st = s.stats, top = Math.max(1, ...s.week.map((d) => d[0])), topH = Math.max(1, ...s.week.map((d) => d[1])), avg = st.waits.length ? `${mmss(st.waits.reduce((a, b) => a + b, 0) / st.waits.length)} min` : '–';
   const worst = forgotten(s).slice(0, 5), slow = Math.max(1, worst[0]?.wait ?? 1), m = st.moods, votes = m.good + m.ok + m.bad;
+  const table = stays(s);
   return <><h2 style={{ fontSize: 'clamp(24px,4vw,38px)', lineHeight: 1.1, maxWidth: '22em' }}>{many ? `Le ${DAYS[hi]}, une heure travaillée rapporte ${money(rate[hi])}, contre ${money(rate[lo])} le ${DAYS[lo]}.` : 'Ajoutez vos ventes et vos heures pour comparer les jours.'}</h2>
     <div className="kp">{([[money(st.revenue), 'ventes de ce service, au ticket moyen'], [st.covers, 'clients repartis'], [avg, 'attente moyenne avant le premier passage'], [st.late, 'alertes de retard'], [st.turns, 'tables libérées'], [votes ? `${Math.round((m.good / votes) * 100)}\u00a0%` : '–', votes ? `de très satisfaits sur ${votes} avis, ${m.bad} ${m.bad > 1 ? 'déçus' : 'déçu'}` : 'de très satisfaits, aucun avis']] as const).map(([a, b]) => <div key={b}><b>{a}</b><span className="soft sm">{b}</span></div>)}</div>
+    <Advisor />
     <h3>Ventes, heures travaillées et ventes par heure</h3><p className="soft sm" style={{ marginBottom: 14 }}>{s.demo && "Semaine d'exemple. "}Inscrivez les ventes et les heures sous chaque jour.</p>
     <div className="wk">{s.week.map(([v, h], i) => <div key={i} className={many && i === hi ? 'hi' : many && i === lo ? 'lo' : ''}><div className="b"><span>{Math.round(v).toLocaleString('fr-FR')}</span><i style={{ height: (v / top) * 160 }} /></div><div className="b h"><span>{h} h</span><i style={{ height: (h / topH) * 80 }} /></div><div className="r">{Math.round(rate[i])}<span className="u"> {c}/h</span></div><b>{DAYS[i][0].toUpperCase() + DAYS[i].slice(1, 3)}</b><NumberField id={`w${i}-v`} value={v} label={`Ventes du ${DAYS[i]}`} save={(x) => dispatch({ type: 'week', day: i, field: 0, value: x })} /><NumberField id={`w${i}-h`} value={h} label={`Heures travaillées le ${DAYS[i]}`} save={(x) => dispatch({ type: 'week', day: i, field: 1, value: x })} /></div>)}</div>
     <div className="two" style={{ marginTop: 44 }}><div className="side"><h2>{worst.length > 1 ? `La table ${worst[0].id} attend le plus` : 'Les tables qui attendent le plus'}</h2><p className="soft">Attente moyenne avant le premier passage d'un serveur, pendant ce service.</p>{worst.map((t) => <div key={t.id} className="rank"><b>Table {t.id}</b><div><i style={{ width: `${(t.wait / slow) * 100}%`, background: t.wait >= s.settings.delay * 60 ? 'var(--busy)' : '#5cc3e6' }} /></div><span className="num">{mmss(t.wait)}</span></div>)}{!worst.length && <p>Aucun passage enregistré pour l'instant.</p>}</div>
-      <div className="side"><h2>Le film du service</h2><Replay s={s} /></div></div></>;
+      <div className="side"><h2>Le film du service</h2><Replay s={s} /></div></div>
+    <div className="side" style={{ marginTop: 44 }}><h2>Le service, table par table</h2><p className="soft">Moyennes des clients déjà repartis. Un passage compte quand l'équipe touche « C'est fait » ou fait avancer le repas. Ces chiffres aident à organiser la salle, ils ne notent personne.</p>{table.length ? <div className="wide"><table><thead><tr><th>Table</th><th>Groupes</th><th>Durée à table</th><th>Premier passage</th><th>Passages par groupe</th></tr></thead><tbody>{table.map((t) => <tr key={t.id}><th>Table {t.id}</th><td>{t.n}</td><td>{span(t.time)}</td><td>{t.wait == null ? '–' : `${mmss(t.wait)} min`}</td><td>{t.visits.toFixed(1).replace('.', ',')}</td></tr>)}</tbody></table></div> : <p>Le tableau se remplit au premier départ de clients.</p>}</div></>;
 }

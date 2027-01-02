@@ -111,3 +111,12 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1.5px solid var(-
 .rank{display:grid;grid-template-columns:76px minmax(0,1fr) 54px;gap:10px;align-items:center}.rank i{display:block;height:22px;border-radius:0 6px 6px 0}
 .scr form.card,.scr form label{color:inherit}.scr input{background:#fff;border-color:#7fa2a5}
 @media(max-width:560px){form.form[style]{grid-template-columns:1fr 84px!important}}
+.wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:10px 12px;border-top:1px solid var(--line);white-space:nowrap}th:first-child{text-align:left}thead th{border:0;font-size:14px;color:var(--soft);font-weight:600;vertical-align:bottom;white-space:normal}
+/* Carte, commandes et cuisine */
+.dish,.line{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-block:10px;border-top:1px solid #c4d8d6}.dish>div:first-child,.line>span:first-child{flex:1 1 0}.dish.off{opacity:.6}
+.qty{display:flex;align-items:center;gap:6px;flex:none}.qty button{min-width:44px;padding:0;font-size:20px}.qty b{min-width:20px;text-align:center}
+.ord+.ord{border-top:2px solid #0c2f37;padding-top:8px}.line b:last-child{text-align:right}.line.s-1>span:first-child{text-decoration:line-through}
+.cart{position:sticky;bottom:12px;box-shadow:0 6px 24px #0004}.scr label{color:inherit}.scr section h3{margin-top:10px}
+.tickets{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px;align-items:start}.tickets .card{color:#0c2f37}.tickets button{background:#c9dedb;color:#0c2f37}.tickets button.go{background:#0c2f37;color:#fff}.tickets button.ghost{background:none;box-shadow:inset 0 0 0 1.5px #55797d}.tickets .s2>span:first-child,.tickets .s3>span:first-child{opacity:.6}
+.note{background:#0c2f37;color:#fff;border-radius:10px;padding:10px 12px;font-weight:700;overflow-wrap:anywhere}
+fieldset{border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;margin:0}legend{font-size:14px;font-weight:600;padding-inline:4px}.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:0 10px}

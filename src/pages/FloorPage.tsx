@@ -10,7 +10,7 @@ import Stage from '../ui/Stage';
 import TableSheet from '../ui/TableSheet';
 
 const LiveScene = lazy(() => import('../scene/LiveScene'));
-export const DONE = { visit: "C'est fait", clean: 'Table propre', checked: 'Vérifié' };
+export const DONE = { visit: "C'est fait", clean: 'Table propre', checked: 'Vérifié', found: 'Mis de côté', serve: 'Servi' };
 const VIEWS: Record<View | 'plan', [string, string]> = {
   libre: ['Vue 3D', 'Glissez pour tourner, pincez ou utilisez la molette pour zoomer. Touchez une table pour agir.'],
   camera: ['Caméra', "Ce que verrait votre caméra. L'état affiché vient du service, il n'est pas lu dans l'image."],
@@ -32,7 +32,7 @@ export default function FloorPage() {
       <div className="side">
         {view === 'camera' ? <div className="pan"><h2>Ce qui est transmis</h2><ul className="log">{s.log.map((x, i) => <li key={s.log.length - i}><div><span className="num soft">{clock(x.at)}</span> {x.text}</div></li>)}</ul></div> : <>
           {first && <div className="pan first"><h3>Se libère en premier</h3><div className="big">Table {first.id}, environ {span(secondsLeft(s, first)).replaceAll(' ', '\u00a0')}</div><p className="sm soft">{PHASES[first.phase]}, à table depuis {span(s.now - first.since)}. Estimation selon l'avancement du repas et la durée moyenne.</p></div>}
-          <div className="pan"><h2>À traiter maintenant</h2><ul>{todo.slice(0, 6).map((x) => <li key={x.table.id}><div><b><span className="dot" style={{ background: `var(--${x.tone === 'orange' ? 'dirty' : 'busy'})` }} />Table {x.table.id}</b><div className="sm soft">{x.text} · {x.countdown ? countdown(s, x.table) : mmss(s.now - x.since)}{x.table.claimedBy && ` · ${x.table.claimedBy} s'en occupe`}</div></div><button onClick={() => dispatch({ type: x.done, table: x.table.id })}>{DONE[x.done]}</button></li>)}{!todo.length && <li>Rien à traiter pour le moment.</li>}</ul></div></>}
+          <div className="pan"><h2>À traiter maintenant</h2><ul>{todo.slice(0, 6).map((x) => <li key={x.table.id + x.done}><div><b><span className="dot" style={{ background: `var(--${x.tone === 'orange' ? 'dirty' : 'busy'})` }} />Table {x.table.id}</b><div className="sm soft">{x.text} · {x.countdown ? countdown(s, x.table) : mmss(s.now - x.since)}{x.table.claimedBy && ` · ${x.table.claimedBy} s'en occupe`}</div></div><button onClick={() => dispatch({ type: x.done, table: x.table.id })}>{DONE[x.done]}</button></li>)}{!todo.length && <li>Rien à traiter pour le moment.</li>}</ul></div></>}
         {s.demo && <div className="pan"><label className="sw"><input type="checkbox" checked={s.auto} onChange={(e) => dispatch({ type: 'auto', value: e.target.checked })} /> Faire vivre la salle toute seule</label><label>Affluence<select value={s.settings.rush} onChange={(e) => dispatch({ type: 'setting', key: 'rush', value: e.target.value })}><option value="calme">Calme</option><option value="normal">Normale</option><option value="rush">Coup de feu</option></select></label></div>}
       </div></div>
     {pick != null && <TableSheet id={pick} close={close} />}
