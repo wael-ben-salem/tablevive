@@ -34,6 +34,7 @@ Les téléphones du même Wi-Fi ouvrent l'adresse réseau affichée. Le service 
 | --- | --- |
 | `npm test` | tests des règles du service |
 | `npm run typecheck` | vérification TypeScript |
+| `npm run camera:model` | télécharge le modèle de détection |
 | `npm run build:page` | démonstration en un seul fichier HTML, sans serveur |
 
 ## Organisation
@@ -51,6 +52,7 @@ src/store/     état partagé de l'application et de l'éditeur
 src/services/  sauvegarde, son, base de claude.ai
 src/scene/     3D : meubles, personnages, service animé, éditeur
 src/pages/     un fichier par écran
+src/camera/    page de la caméra : détection, installation, lectures
 src/ui/        éléments communs
 server/        serveur Node : fait foi pour tous les appareils
 tests/         tests
@@ -70,7 +72,29 @@ Le numéro reste dans la mémoire du serveur et il est effacé après l'envoi. I
 
 ## Brancher la caméra
 
-Le programme de détection envoie une lecture à intervalles réguliers :
+La page « Caméra de salle » trouve les tables, compte les clients et envoie le résultat à TableVive. Une table libérée puis nettoyée est alors proposée au premier groupe de la file qui y tient.
+
+```bash
+npm run camera:model   # une seule fois : télécharge le modèle de détection (101 Mo)
+npm run build
+npm start
+```
+
+1. Sur l'ordinateur du serveur, ouvrez `http://localhost:8787/camera.html` et entrez le jeton affiché au démarrage.
+2. Ouvrez la caméra, fixée en hauteur face aux tables. Les tables trouvées apparaissent en « Zone 1 », « Zone 2 »…
+3. Indiquez le numéro de chaque table, comparez les places avec votre plan, puis confirmez. Laissez une table voisine sur « Ne pas suivre » plutôt que de la retirer, sinon ses clients peuvent être comptés à côté. C'est à refaire seulement si la caméra ou les tables bougent.
+
+Une vidéo peut servir d'essai : rien n'est envoyé tant que « Envoyer à TableVive » n'est pas coché.
+
+- Une lecture part toutes les 5 secondes. Il en faut 3 identiques de suite pour installer des clients, 6 pour constater un départ ou une table propre.
+- Sous 0,6 de confiance, la table passe « à vérifier ». Une table cachée par un passant n'est pas envoyée.
+- La caméra ne valide jamais le passage d'un serveur : elle peut le confondre avec un client. Seul le bouton « C'est fait » arrête l'alerte.
+- Les places viennent toujours du plan. L'estimation de la caméra sert seulement à repérer une erreur.
+- Les images restent dans l'onglet et les têtes détectées y sont floutées. TableVive ne reçoit que des nombres.
+
+Limites constatées : les petites tables au fond de la salle sont souvent manquées, un serveur qui reste plus de 15 secondes près d'une table libre peut être pris pour un client, et une table redressée avec des verres reste « à débarrasser » jusqu'au bouton.
+
+Un autre programme de détection peut envoyer ses propres lectures :
 
 ```bash
 curl -X POST http://localhost:8787/api/detections \
@@ -78,15 +102,12 @@ curl -X POST http://localhost:8787/api/detections \
   -d '{"tables":[{"id":4,"guests":2,"plates":0,"confidence":0.9}]}'
 ```
 
-- Il faut 3 lectures identiques de suite pour installer des clients, 6 pour constater un départ ou une table propre.
-- Sous 0,6 de confiance, la table passe « à vérifier ».
-- La caméra ne valide jamais le passage d'un serveur : elle peut le confondre avec un client. Seul le bouton « C'est fait » arrête l'alerte.
-- Aucune image n'est reçue ni enregistrée par l'application.
+Le modèle est [YOLOX-m](https://github.com/Megvii-BaseDetection/YOLOX) (Megvii, licence Apache 2.0). Il n'est pas dans le dépôt.
 
 ## Ce qui n'existe pas encore
 
 - Les SMS ont été essayés avec un faux service, pas encore avec un vrai compte Brevo.
 - L'application pour montre : c'est un aperçu.
-- La lecture d'une vraie caméra : l'entrée est prête, le programme de détection est à brancher.
+- La caméra a été essayée avec des vidéos, pas encore dans un vrai restaurant. Les caméras réseau (RTSP) ne sont pas lues : il faut une caméra branchée à l'ordinateur.
 - Des comptes par serveur : toute l'équipe partage un code.
 - Un accès depuis Internet : il faudra un hébergement avec HTTPS.

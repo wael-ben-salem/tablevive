@@ -1,0 +1,12 @@
+.cam{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+.cam canvas{display:block;width:100%;height:auto;max-height:72vh;object-fit:contain;background:var(--dark);border-radius:18px;touch-action:none}
+.cam canvas.draw{cursor:crosshair}
+.cam .side{display:grid;gap:16px}
+.cam li{display:grid;gap:8px;padding-block:12px;border-top:1px solid var(--line)}
+.cam li .row{justify-content:space-between}
+.cam .file{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:10px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:16px;cursor:pointer}
+.cam .file:focus-within{outline:3px solid var(--first);outline-offset:2px}
+.cam .file input{position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0}
+.cam .row{margin-top:12px}.cam li .row{margin-top:0}
+.cam .check{display:flex;align-items:center;gap:10px;font-size:16px;margin-top:12px}.cam .check input{width:22px;min-height:22px}
+@media(max-width:900px){.cam{grid-template-columns:minmax(0,1fr)}}

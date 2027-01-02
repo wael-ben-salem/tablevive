@@ -46,7 +46,7 @@ function sendTo(w: WebSocket, c: Client) { if (w.readyState === 1) w.send(JSON.s
 const broadcast = () => { forget(); dirty = true; for (const [w, c] of clients) sendTo(w, c); };
 engine.onNotice = (notice) => { for (const [w, c] of clients) if (c.role === 'staff' && w.readyState === 1) w.send(JSON.stringify({ notice })); };
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml' };
 async function body(q: IncomingMessage) { let s = ''; for await (const c of q) { s += c; if (s.length > 1e5) throw new Error('trop long'); } return JSON.parse(s); }
 const http = createServer(async (q, r) => {
   const url = new URL(q.url ?? '/', 'http://x'), json = (code: number, v: object) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(v)); };
@@ -55,12 +55,19 @@ const http = createServer(async (q, r) => {
     if (!same(q.headers.authorization, 'Bearer ' + TOKEN)) return json(401, { error: 'jeton caméra refusé' });
     try { const b = await body(q); if (!Array.isArray(b?.tables)) return json(400, { error: 'attendu : { "tables": [{ "id", "guests", "plates", "confidence" }] }' }); engine.dispatch({ type: 'detect', tables: b.tables }); broadcast(); return json(200, { ok: true }); } catch { return json(400, { error: 'JSON illisible' }); }
   }
+  /* Ce dont la page caméra a besoin, et rien d'autre : ni noms, ni file d'attente. */
+  if (url.pathname === '/api/tables' && q.method === 'GET') {
+    if (!same(q.headers.authorization, 'Bearer ' + TOKEN)) return json(401, { error: 'jeton caméra refusé' });
+    const { tables, queue } = engine.state; return json(200, { tables: tables.map((t) => ({ id: t.id, seats: t.seats, status: t.status, guests: t.guests, held: queue.find((p) => p.id === t.heldFor)?.size ?? null, check: t.check })) });
+  }
   if (url.pathname.startsWith('/api/')) return json(404, { error: 'inconnu' });
   let f: string; try { f = normalize(join(DIST, decodeURIComponent(url.pathname))); } catch { return json(400, { error: 'adresse illisible' }); }
   if (f !== DIST && !f.startsWith(DIST + sep)) return json(403, { error: 'interdit' });
   if (!existsSync(f) || statSync(f).isDirectory()) f = join(DIST, 'index.html');
   if (!existsSync(f)) return json(503, { error: "Lancez d'abord : npm run build" });
-  r.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream' }); createReadStream(f).pipe(r);
+  /* La page caméra est isolée des autres sites : le navigateur lui permet alors d'utiliser plusieurs cœurs. */
+  const isolated = f === join(DIST, 'camera.html') ? { 'cross-origin-opener-policy': 'same-origin' } : {}, strict = isolated['cross-origin-opener-policy'] || /\.m?js$/.test(f) ? { 'cross-origin-embedder-policy': 'require-corp' } : {};
+  r.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', ...isolated, ...strict }); createReadStream(f).pipe(r);
 });
 
 const joins = new Map<string, number[]>();
@@ -96,5 +103,5 @@ http.listen(PORT, () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);
   console.log(`\nSuivi des tables${DEMO ? ' (démonstration)' : ''}`);
   for (const h of ['localhost', ...ips]) console.log(`  http://${h}:${DEMO ? 5173 : PORT}`);
-  console.log(`  Code de l'équipe : ${PIN}\n  Jeton de la caméra : ${TOKEN}\n  SMS : ${{ off: 'désactivés (BREVO_API_KEY manquant)', test: 'essai, rien ne part', on: 'actifs' }[smsMode]}\n`);
+  console.log(`  Code de l'équipe : ${PIN}\n  Jeton de la caméra : ${TOKEN} (page http://localhost:${DEMO ? 5173 : PORT}/camera.html)\n  SMS : ${{ off: 'désactivés (BREVO_API_KEY manquant)', test: 'essai, rien ne part', on: 'actifs' }[smsMode]}\n`);
 });
