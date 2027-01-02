@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Finder, nearest } from '../src/camera/room';
 import { measure, toCsv } from '../src/camera/report';
 import { Studio, planFrom } from '../src/camera/studio';
+import { topOf } from '../src/camera/top';
 import { Roles, Tracker, alike, between, outfitOf, type Look, type Person } from '../src/camera/track';
 import { CHAIR, PERSON, TABLE, type Det } from '../src/camera/vision';
 import { cleanLayout } from '../src/domain/layout';
@@ -100,4 +101,24 @@ it('compte les passages et la durée par table, même sur un service enregistré
   const old = JSON.parse(JSON.stringify(newState(undefined, { demo: false }))); old.stats.byTable = { 2: { n: 1, wait: 60, late: 0 } }; for (const t of old.tables) delete t.visits;
   const e = new Engine(upgrade(old)); e.dispatch({ type: 'seat', table: 2, guests: 2 }); e.tick(120); e.dispatch({ type: 'visit', table: 2 }); e.tick(480); e.dispatch({ type: 'phase', table: 2, phase: 1 }); e.dispatch({ type: 'leave', table: 2 });
   expect(stays(e.state)).toEqual([{ id: 2, n: 1, time: 600, visits: 2, wait: 90 }]);
+});
+describe('plan dessiné à partir de la vidéo', () => {
+  const b = { x1: 100, y1: 100, x2: 300, y2: 220 }, oval = (x: number, y: number) => ((x - 200) / 98) ** 2 + ((y - 130) / 30) ** 2 < 1;
+  it('lit une table ronde et laisse son pied de côté', () => {
+    const t = topOf((x, y) => oval(x, y) || (Math.abs(x - 200) < 15 && y > 130 && y < 218), b, 640, 360, 0.9)!; expect(t.round).toBe(true); expect(Math.max(...t.poly.map((p) => p.y))).toBeLessThan(170);
+  });
+  it('lit une table droite vue en biais, même avec un client devant un coin', () => {
+    const on = (x: number, y: number) => y > 110 && y < 210 && x > 150 - (y - 110) * 0.4 && x < 250 + (y - 110) * 0.4, t = topOf((x, y) => on(x, y) && !(x > 250 && y > 170), b, 640, 360, 0.9)!;
+    expect(t.round).toBe(false); expect(t.poly.length).toBeLessThanOrEqual(6); expect(topOf(() => false, b, 640, 360, 0.9)).toBeNull();
+  });
+  it('corrige la perspective : deux colonnes restent droites', () => {
+    /* Même allée, tables de 100, 150 et 200 de large : les centres suivent la fuite vers le haut de l'image. */
+    const zones = [[250, 150, 100], [250, 250, 150], [250, 350, 200]].flatMap(([, y, w], i) => [-1, 1].map((k) => ({ x1: 480 + k * w * 1.5 - w / 2, x2: 480 + k * w * 1.5 + w / 2, y1: y - 20, y2: y + 20, key: i * 2 + k, table: i * 2 + (k > 0 ? 2 : 1), byHand: false })));
+    const l = planFrom(zones, () => 4, 960, 540), left = l.tables.filter((t) => t.id % 2), xs = left.map((t) => t.x); expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(0.3); expect(left[0].z).toBeLessThan(left[1].z); expect(left[1].z).toBeLessThan(left[2].z); expect(l.tables[0].z).toBeCloseTo(l.tables[1].z); expect(cleanLayout(l)).not.toBeNull();
+  });
+  it('garde le meilleur contour, et la forme choisie par un humain, sans toucher aux clients', () => {
+    const s = studio(), l = track(Array(4).fill([table, left, right])), poly = [{ x: 400, y: 300 }, { x: 560, y: 300 }, { x: 480, y: 360 }]; play(s, l[3], 8); expect(s.state.tables[0].status).toBe('busy');
+    s.outline([{ id: 1, top: { poly, round: true, score: 0.9 } }]); expect(s.state.layout.tables[0].shape).toBe('ronde'); expect(s.state.tables[0].guests).toBe(2); s.outline([{ id: 1, top: { poly, round: false, score: 0.6 } }]); expect(s.zones[0].top!.round).toBe(true);
+    s.reshape(1, 'carree'); expect(s.state.layout.tables[0].shape).toBe('carree'); const again = studio(); again.restore(s.save()); again.outline([{ id: 1, top: { poly, round: true, score: 0.9 } }]); expect(again.state.layout.tables[0].shape).toBe('carree');
+  });
 });

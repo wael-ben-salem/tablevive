@@ -1,8 +1,9 @@
 /* De ce que voit la caméra à des lectures par table. Sans DOM ni réseau. */
+import type { Top } from './top';
 import type { Reading } from '../domain/types';
 import { BENCH, CHAIR, PERSON, TABLE, inside, iou, isDish, overlap, type Box, type Det } from './vision';
 
-export interface Zone extends Fenced { key: number; /** Numéro dans TableVive, choisi par un humain. */ table: number | null; byHand: boolean }
+export interface Zone extends Fenced { /** Contour du plateau, lu dans l'image. */ top?: Top; key: number; /** Numéro dans TableVive, choisi par un humain. */ table: number | null; byHand: boolean }
 export interface Seen { guests: number; plates: number; seats: number; confidence: number; /** Quelqu'un passe devant : on ne sait pas. */ hidden: boolean }
 
 export interface Pt { x: number; y: number }
