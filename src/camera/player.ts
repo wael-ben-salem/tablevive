@@ -125,6 +125,8 @@ export class Player {
       if (d.c !== CHAIR && !BENCH.has(d.c)) continue; const used = people.some((p) => inside(d, p) > 0.45), c = 9 * u; g.strokeStyle = used ? 'rgba(255,255,255,.45)' : '#fff'; g.lineWidth = (used ? 1.5 : 2.5) * u; g.beginPath();
       for (const [x, y, a, b] of [[d.x1, d.y1, 1, 1], [d.x2, d.y1, -1, 1], [d.x1, d.y2, 1, -1], [d.x2, d.y2, -1, -1]]) { g.moveTo(x + a * c, y); g.lineTo(x, y); g.lineTo(x, y + b * c); } g.stroke(); if (!used) tag(BENCH.has(d.c) ? 'banquette' : 'chaise', d.x1, d.y2 + 9 * u, 'rgba(8,36,43,.72)', '#fff', 11);
     }
+    /* Objets personnels : seulement près d'une table sans client, là où ils peuvent être oubliés. */
+    for (const d of s.things) { const t = s.state.tables.find((x) => x.id === s.zones[d.zone]?.table); if (!t || t.status === 'busy') continue; g.strokeStyle = '#ffe584'; g.lineWidth = (t.forgotten ? 4 : 2) * u; g.beginPath(); g.roundRect(d.x1, d.y1, d.x2 - d.x1, d.y2 - d.y1, 6 * u); g.stroke(); tag(d.name + (t.forgotten ? ' oublié' : ''), d.x1, d.y2 + 20 * u, '#ffe584', DARK, 12); }
     const middle = (b: Box) => [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2] as const;
     if (this.show.people) for (const p of people) {
       const r = s.role(p), col = ROLE[r.kind], z = s.zones[s.at.get(p.id) ?? nearest(p, s.zones, true)], on = this.pick && 'person' in this.pick && this.pick.person.id === p.id; g.strokeStyle = col; g.lineWidth = (on ? 5 : 2.5) * u; g.setLineDash(r.sure || r.kind === 'client' ? [] : [7 * u, 5 * u]); g.beginPath(); g.roundRect(p.x1, p.y1, p.x2 - p.x1, p.y2 - p.y1, 8 * u); g.stroke(); g.setLineDash([]);

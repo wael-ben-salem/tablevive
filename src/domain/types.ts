@@ -24,6 +24,8 @@ export interface Table {
   check: boolean;
   /** Avis donné avant le départ, une fois par groupe. */
   mood: Mood | null;
+  /** Objet laissé par les derniers clients, vu par la caméra. */
+  forgotten: string | null;
   /** Client déçu : quelqu'un doit aller le voir. */
   unhappy: boolean;
 }
@@ -50,10 +52,11 @@ export interface State {
   history: Frame[];
   seq: number; nextArrival: number; stats: Stats; settings: Settings; week: [sales: number, hours: number][];
 }
-export interface Reading { id: number; guests: number; plates?: number; confidence?: number }
+export interface Reading { id: number; guests: number; plates?: number; confidence?: number; /** Objets personnels vus à cette table, parmi OBJECTS. */ left?: string[] }
+export const OBJECTS = ['sac', 'parapluie', 'ordinateur', 'téléphone'];
 export type Action =
   | { type: 'seat'; table: number; guests: number; auto?: boolean }
-  | { type: 'visit' | 'leave' | 'clean' | 'uncall' | 'checked'; table: number }
+  | { type: 'visit' | 'leave' | 'clean' | 'uncall' | 'checked' | 'found'; table: number }
   | { type: 'claim'; table: number; by: string }
   | { type: 'phase'; table: number; phase: number }
   | { type: 'call'; table: number; kind: CallKind; pay?: 'carte' | 'especes'; split?: number; auto?: boolean }

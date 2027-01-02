@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Finder, nearest } from '../src/camera/room';
+import { Finder, nearest, observe, things, type Claim } from '../src/camera/room';
 import { measure, toCsv } from '../src/camera/report';
 import { Studio, planFrom } from '../src/camera/studio';
 import { topOf } from '../src/camera/top';
@@ -120,5 +120,28 @@ describe('plan dessiné à partir de la vidéo', () => {
     const s = studio(), l = track(Array(4).fill([table, left, right])), poly = [{ x: 400, y: 300 }, { x: 560, y: 300 }, { x: 480, y: 360 }]; play(s, l[3], 8); expect(s.state.tables[0].status).toBe('busy');
     s.outline([{ id: 1, top: { poly, round: true, score: 0.9 } }]); expect(s.state.layout.tables[0].shape).toBe('ronde'); expect(s.state.tables[0].guests).toBe(2); s.outline([{ id: 1, top: { poly, round: false, score: 0.6 } }]); expect(s.zones[0].top!.round).toBe(true);
     s.reshape(1, 'carree'); expect(s.state.layout.tables[0].shape).toBe('carree'); const again = studio(); again.restore(s.save()); again.outline([{ id: 1, top: { poly, round: true, score: 0.9 } }]); expect(again.state.layout.tables[0].shape).toBe('carree');
+  });
+});
+describe('objet oublié', () => {
+  const bag = { ...box(26, 340, 330, 40, 40), s: 0.6 }, none = (b: Det[]) => track([b])[0];
+  const gone = () => { const s = studio(), told: string[] = []; s.engine.onNotice = (n) => { if (n.level === 'alert') told.push(n.text); }; play(s, none([table, left, right, bag]), 6); expect(s.state.tables[0].status).toBe('busy'); return { s, told, t: () => s.state.tables[0] }; };
+  it("ne dit rien tant que les clients sont là, puis prévient après leur départ", () => {
+    const { s, told, t } = gone(); s.dispatch({ type: 'visit', table: 1 }); expect(told).toEqual([]); play(s, none([table, bag]), 14); expect(t().status).toBe('dirty'); expect(t().forgotten).toBe('sac'); expect(told).toEqual(['Table 1 : objet oublié (sac). Les clients viennent de partir.']);
+    play(s, none([table, bag]), 20); expect(t().status).toBe('dirty'); s.dispatch({ type: 'found', table: 1 }); play(s, none([table, bag]), 6); expect(t().forgotten).toBeNull(); expect(told.length).toBe(1); play(s, none([table]), 10); expect(t().status).toBe('free');
+  });
+  it("oublie l'alerte si l'objet est repris, et ne prend pas le sac d'un serveur ou d'un arrivant pour un oubli", () => {
+    const { s, t, told } = gone(); play(s, none([table, bag]), 14); expect(t().forgotten).toBe('sac'); play(s, none([table]), 6); expect(t().forgotten).toBe('sac'); play(s, none([table]), 30); expect(t().forgotten).toBeNull(); expect(t().status).toBe('free');
+    const before = told.length; play(s, none([table, bag]), 10); expect(t().forgotten).toBeNull(); expect(told.length).toBe(before); expect(observe([table], [box(PERSON, 330, 240, 80, 150), bag])[0].left).toEqual([]); expect(observe([table], [box(PERSON, 265, 300, 70, 120), bag])[0].left).toEqual([]); expect(observe([table], [{ ...bag, x1: 800, x2: 840 }])[0].left).toEqual([]);
+  });
+  it('ignore le décor et une table sombre prise pour un ordinateur', () => {
+    const s = studio(); play(s, none([table, bag]), 30); play(s, none([table, left, right, bag]), 6); expect(s.state.tables[0].status).toBe('busy'); play(s, none([table, bag]), 16); expect(s.state.tables[0].forgotten).toBeNull(); expect(s.state.tables[0].status).toBe('free');
+    expect(observe([table], [{ ...table, c: 63 }])[0].left).toEqual([]); expect(observe([table], [bag])[0].left).toEqual(['sac']);
+  });
+  it("laisse à un client voisin le manteau posé entre deux tables", () => {
+    const next = box(TABLE, 400, 100, 160, 70), man = box(PERSON, 560, 60, 80, 150), coat = { ...bag, x1: 590, x2: 640, y1: 205, y2: 275 }, claims: Claim[] = [], zones = [next, { ...table, y1: 240, y2: 310 }];
+    expect(things(zones, [man, coat])).toEqual([]); expect(things(zones, [coat])[0].zone).toBe(1); things(zones, [man, coat], claims); expect(things(zones, [coat], claims)).toEqual([]);
+  });
+  it('refuse un nom inventé venu du réseau', () => {
+    const { s, t } = gone(); play(s, none([table]), 8); expect(t().status).toBe('dirty'); for (let i = 0; i < 4; i++) s.dispatch({ type: 'detect', tables: [{ id: 1, guests: 0, plates: 1, left: ['<b>x</b>'] }] }); expect(t().forgotten).toBeNull();
   });
 });

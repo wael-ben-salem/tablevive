@@ -53,6 +53,7 @@ export class Studio {
   private shapes = new Map<number, Shape>();
   constructor(private w: number, private h: number, now: number) { this.engine = new Engine(Object.assign(newState({ name: 'Salle de la vidéo', w: 8, d: 7, door: { wall: 's', at: 0 }, tables: [], items: [], camera: { x: 0, z: 3, h: 3, rot: 180, tilt: 26 } }, { demo: false, now }), { speed: 1 })); }
   get state() { return this.engine.state; }
+  get things() { return this.counter.things; }
   dispatch(a: Action) { this.engine.dispatch(a); }
 
   /** Tables trouvées sur les premières images, numérotées du fond vers l'avant. */
