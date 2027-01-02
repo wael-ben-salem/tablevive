@@ -42,7 +42,10 @@ export function toast(text: string, level: Notice['level'] = 'info') {
   const t = { id: ++tid, text, level }; set((s) => ({ toasts: [...s.toasts.slice(-1), t] }));
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((x) => x !== t) })), 5000);
 }
-engine.onNotice = (n) => { toast(n.text, n.level); if (guest()) return; if (engine.state.settings.sound) ring(n.level === 'alert'); say(n.text); };
+/** Un essai vidéo affiche ses propres alertes. Seules celles d'une démonstration se taisent, jamais celles d'un vrai service. */
+let quiet = false;
+export const hush = (v: boolean) => { quiet = v; };
+engine.onNotice = (n) => { if (quiet && engine.state.demo) return; toast(n.text, n.level); if (guest()) return; if (engine.state.settings.sound) ring(n.level === 'alert'); say(n.text); };
 
 /* ---------- Sauvegarde du restaurant ---------- */
 let db: Db | null = null, dbReady = false, saveTimer: ReturnType<typeof setTimeout> | undefined, lastSaved = '';
@@ -81,14 +84,18 @@ export async function joinServer(pin?: string) {
   ws?.close(); const s = (ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
   s.onopen = () => s.send(JSON.stringify(inLine() ? { hello: 'line', code: lineCode() } : table != null ? { hello: 'guest', table } : { hello: 'staff', pin: code }));
   s.onmessage = (e) => {
-    const m = JSON.parse(e.data) as { state?: State; line?: LineView; sms?: Store['sms']; canUndo?: boolean; notice?: Notice; refused?: boolean };
+    const m = JSON.parse(e.data) as { state?: State; line?: LineView; sms?: Store['sms']; canUndo?: boolean; notice?: Notice; refused?: boolean; smsTry?: boolean };
     if (m.refused) { session.set('pin', null); s.onclose = null; s.close(); set({ askPin: 'wrong' }); return; }
+    if (m.smsTry != null) { tries.shift()?.(m.smsTry); return; }
     if (m.notice) engine.onNotice(m.notice);
     if (m.line) { set({ line: m.line, mode: 'server', link: 'ok', askPin: '' }); return; }
     if (m.state) { engine.state = m.state; set({ state: m.state, canUndo: !!m.canUndo, sms: m.sms ?? 'off', mode: 'server', link: 'ok', askPin: '' }); }
   };
   s.onclose = () => { if (ws !== s) return; set({ link: 'lost' }); setTimeout(() => { if (ws === s) void joinServer(); }, 2000); };
 }
+const tries: ((ok: boolean) => void)[] = [];
+/** Envoie un vrai SMS d'essai par le serveur. Faux si rien n'est parti. */
+export function trySms(to: string, table: number): Promise<boolean> { if (mode() !== 'server' || ws?.readyState !== 1) return Promise.resolve(false); const s = ws; return new Promise((ok) => { tries.push(ok); s.addEventListener('close', () => ok(false), { once: true }); s.send(JSON.stringify({ trySms: { to, table } })); }); }
 /** Rester sur une démonstration locale quand on n'a pas le code de l'équipe. */
 export const stayLocal = () => set({ askPin: '' });
 

@@ -38,7 +38,7 @@ Les téléphones du même Wi-Fi ouvrent l'adresse réseau affichée. Si rien ne 
 | --- | --- |
 | `npm test` | tests des règles du service |
 | `npm run typecheck` | vérification TypeScript |
-| `npm run camera:model` | télécharge le modèle de détection |
+| `npm run camera:model` | télécharge le modèle de détection et la vidéo d'exemple |
 | `npm run build:page` | démonstration en un seul fichier HTML, sans serveur |
 
 ## Organisation
@@ -56,7 +56,7 @@ src/store/     état partagé de l'application et de l'éditeur
 src/services/  sauvegarde, son, base de claude.ai
 src/scene/     3D : meubles, personnages, service animé, éditeur
 src/pages/     un fichier par écran
-src/camera/    page de la caméra : détection, installation, lectures
+src/camera/    caméra et vidéo : détection, suivi des personnes, service d'essai
 src/ui/        éléments communs
 server/        serveur Node : fait foi pour tous les appareils
 tests/         tests
@@ -100,6 +100,28 @@ Créez un compte sur [Brevo](https://www.brevo.com), achetez des crédits SMS, c
 Le client reçoit un seul SMS, quand sa table est prête. Si l'envoi échoue, l'équipe est prévenue pour appeler le groupe de vive voix. `SMS_TEST=1` écrit les SMS dans la console sans rien envoyer, et `SMS_MAX_PER_DAY` limite le nombre d'envois.
 
 Dans TableVive, le numéro reste en mémoire et il est effacé après l'envoi. Il n'est ni enregistré ni affiché. Ne mettez jamais le mot de passe ou la clé sur GitHub : `.env` est ignoré par git.
+
+## Essayer avec une vraie vidéo
+
+L'onglet « Vidéo réelle » analyse une vidéo de restaurant et dessine par-dessus les tables, les chaises, les clients, les serveurs et l'état de chaque table.
+
+```bash
+npm run camera:model   # une seule fois : modèle de détection (101 Mo) et vidéo d'exemple
+npm run dev
+```
+
+Ouvrez « Vidéo réelle », puis « Vidéo d'exemple », ou déposez la vôtre (MP4 de préférence). Les tables sont numérotées toutes seules. Ajoutez celles qui manquent, retirez les erreurs.
+
+La vidéo mène un service d'essai avec les vraies règles de TableVive : chrono, alertes, file d'attente et SMS. Cet essai ne change rien à votre service.
+
+- **Serveurs** : « serveur ? » est une estimation (debout près de clients assis). Touchez un serveur et confirmez : la couleur de sa tenue sert à reconnaître ses collègues, et leur passage arrête l'alerte. Aucun visage n'est reconnu.
+- **SMS** : si les SMS sont activés sur le serveur, entrez votre propre numéro dans la file de l'essai. Un vrai SMS part quand une table se libère. Il compte dans la limite par jour.
+- **Jumeau 3D** : une salle 3D construite à partir de la vidéo, qui suit son service. Les distances sont approximatives.
+- **Enregistrer un extrait** : un fichier vidéo avec les cadres et les visages floutés.
+- **Vitesse** : l'analyse utilise la carte graphique si elle donne le même résultat que le processeur, plus vite. Sinon, la première lecture est ralentie, puis la vidéo repasse à sa vitesse.
+- **Vidéo en accéléré (time-lapse)** : choisissez « Ralenti 6 fois ».
+
+La vidéo d'exemple vient de [Mixkit](https://mixkit.co/free-stock-video/customers-in-a-minimalist-style-restaurant-4385/) (licence gratuite Mixkit). Elle n'est pas dans le dépôt.
 
 ## Brancher la caméra
 

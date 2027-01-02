@@ -148,7 +148,10 @@ export class Engine {
       t.check = false;
       const guests = Math.round(clamp(r.guests, 0, 20)), plates = r.plates == null ? null : clamp(r.plates, 0, 50), key = guests > 0 ? 'in' : plates === 0 && t.status !== 'busy' ? 'clean' : 'out'; // un verre vu une fois sur deux ne doit pas retarder un départ
       const last = this.reads.get(t.id), n = last?.key === key ? last.n + 1 : 1; this.reads.set(t.id, { key, n });
-      if (t.status === 'free' && guests > 0 && n >= READS.seat) this.apply({ type: 'seat', table: t.id, guests });
+      if (t.status === 'free' && guests > 0 && n >= READS.seat) {
+        /* Le groupe attendu s'assoit à sa table : il quitte la file. */
+        const q = this.state.queue.find((q) => q.id === t.heldFor); this.apply({ type: 'seat', table: t.id, guests }); if (q) { this.state.queue = this.state.queue.filter((x) => x !== q); this.log(`${q.name} : à table ${t.id}`); }
+      }
       else if (t.status === 'busy' && guests === 0 && n >= READS.leave) { this.apply({ type: 'leave', table: t.id }); this.reads.delete(t.id); }
       else if (t.status === 'dirty' && key === 'clean' && n >= READS.clean) this.apply({ type: 'clean', table: t.id });
     }
@@ -165,7 +168,8 @@ export class Engine {
     s.queue = s.queue.filter((q) => q.status !== 'absent' || s.now < Engine.until(q) + 10 * MIN);
     for (const q of s.queue) {
       if (q.status !== 'waiting') continue;
-      const t = s.tables.filter((t) => t.status === 'free' && !t.heldFor && t.seats >= q.size).sort((a, b) => a.seats - b.seats)[0];
+      /* La caméra voit déjà quelqu'un s'asseoir : cette table n'est plus à proposer. */
+      const t = s.tables.filter((t) => t.status === 'free' && !t.heldFor && t.seats >= q.size && this.reads.get(t.id)?.key !== 'in').sort((a, b) => a.seats - b.seats)[0];
       if (!t) continue;
       /* Table libre dès l'arrivée : le groupe est encore à l'accueil, inutile de lui écrire. */
       const direct = q.booked == null && s.now - q.at < (q.sms === 'planned' ? 3 : 20); if (direct) q.sms = 'none';
