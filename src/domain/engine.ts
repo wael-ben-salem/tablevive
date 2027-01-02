@@ -1,4 +1,5 @@
 import { cleanLayout, TEMPLATES, type Layout } from './layout';
+import { carry, demoDays, editDay, firstDay, newDay, newSeen, observe, serviceDate } from './journal';
 import { band, isLate, mealSeconds } from './estimate';
 import { PHASES, SERVERS, type Action, type CallKind, type Notice, type Party, type State, type Table } from './types';
 
@@ -23,11 +24,12 @@ export function newTable(id: number, seats: number): Table {
   return { id, seats, status: 'free', since: 0, guests: 0, visitedAt: null, lastVisitAt: -999, phase: 0, phaseAt: 0, call: null, claimedBy: null, heldFor: null, warned: false, escalated: false, manual: false, nextAt: null, check: false, mood: null, unhappy: false };
 }
 export function newState(layout: Layout = TEMPLATES.bistrot, o: { demo?: boolean; now?: number } = {}): State {
-  const now = o.now ?? 20 * 3600 + 14 * 60, demo = o.demo ?? true;
+  const now = o.now ?? 20 * 3600 + 14 * 60, demo = o.demo ?? true, day0 = firstDay(now), date = serviceDate({ now, day0 });
   return {
     now, demo, speed: 1, auto: demo, opening: demo, layout, tables: layout.tables.map((t) => newTable(t.id, t.seats)), queue: [], log: [], messages: [], seq: 1, nextArrival: now + 2,
     stats: { revenue: 0, covers: 0, late: 0, turns: 0, waits: [], moods: { good: 0, ok: 0, bad: 0 }, byTable: {} }, bookings: [], history: [],
-    settings: { delay: 5, escalate: 3, mealMinutes: [75, 95, 115], currency: '€', ticket: 28, sound: true, rush: 'normal' },
+    settings: { delay: 5, escalate: 3, mealMinutes: [75, 95, 115], currency: '€', ticket: 28, sound: true, rush: 'normal', perServer: 20 },
+    day0, today: newDay(date, demo), days: demo ? demoDays(date, layout) : [], seen: newSeen(),
     week: demo ? [[2150, 62], [2380, 62], [2640, 66], [3120, 70], [5480, 98], [6950, 112], [4380, 90]] : [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]],
   };
 }
@@ -55,7 +57,8 @@ export class Engine {
 
   dispatch(a: Action) {
     if (!['undo', 'speed', 'auto', 'reset', 'detect', 'layout'].includes(a.type)) { this.past.push(JSON.stringify(this.state)); if (this.past.length > 20) this.past.shift(); }
-    this.apply(a); this.assignQueue();
+    const was = this.state; this.apply(a); if (this.state !== was && a.type !== 'undo') carry(was, this.state, true);
+    this.assignQueue(); observe(this.state);
   }
 
   private apply(a: Action) {
@@ -111,6 +114,7 @@ export class Engine {
       case 'auto': if (s.demo) s.auto = !!a.value; return;
       case 'setting': return this.setting(a.key, a.value);
       case 'week': if (s.week[a.day]) s.week[a.day][a.field ? 1 : 0] = clamp(a.value, 0, 1e7); return;
+      case 'day': return editDay(s, a);
       case 'layout': return this.setLayout(a.layout, !!a.empty);
       case 'detect': return this.detect(a.tables);
       case 'undo': { const u = this.past.pop(); if (u) { const { now, speed } = s; this.state = Object.assign(JSON.parse(u), { now, speed }); } return; }
@@ -126,6 +130,7 @@ export class Engine {
   private setting(key: string, v: unknown) {
     const c = this.state.settings;
     if (key === 'delay') c.delay = clamp(v, 1, 30); else if (key === 'escalate') c.escalate = clamp(v, 1, 30); else if (key === 'ticket') c.ticket = clamp(v, 1, 9999);
+    else if (key === 'perServer') c.perServer = clamp(v, 4, 80);
     else if (key === 'sound') c.sound = !!v; else if (key === 'currency') c.currency = String(v).slice(0, 4);
     else if (key === 'rush' && (v === 'calme' || v === 'normal' || v === 'rush')) c.rush = v;
     else if (/^meal[012]$/.test(key)) c.mealMinutes[Number(key[4])] = clamp(v, 10, 300);
@@ -193,7 +198,7 @@ export class Engine {
       if (s.demo && s.auto && !t.manual) this.simulate(t, dt);
     }
     if (s.demo && s.auto) this.arrivals();
-    this.assignQueue();
+    this.assignQueue(); observe(s);
   }
 
   private simulate(t: Table, dt: number) {
