@@ -11,12 +11,16 @@ Application de salle pour restaurant : plus personne n'est oublié à table.
 
 ## Démarrer
 
-Il faut Node.js 20 ou plus récent.
+Il faut [Node.js](https://nodejs.org) 22.12 ou plus récent (version LTS conseillée) et [Git](https://git-scm.com).
 
 ```bash
+git clone https://github.com/wael-ben-salem/tablevive.git
+cd tablevive
 npm install
 npm run dev
 ```
+
+Sous Windows, tapez ces commandes dans PowerShell. Si PowerShell refuse de lancer `npm`, utilisez `npm.cmd` à la place.
 
 Ouvrez l'adresse affichée, puis entrez le code de l'équipe affiché au même endroit. `npm run dev` lance une démonstration avec des clients simulés.
 
@@ -28,7 +32,7 @@ npm run build
 npm start
 ```
 
-Les téléphones du même Wi-Fi ouvrent l'adresse réseau affichée. Le service est enregistré dans `data/`.
+Les téléphones du même Wi-Fi ouvrent l'adresse réseau affichée. Si rien ne s'ouvre, autorisez Node.js sur les réseaux privés dans le pare-feu de l'ordinateur. Le service est enregistré dans `data/`.
 
 | Commande | Rôle |
 | --- | --- |
