@@ -66,13 +66,40 @@ Le navigateur et le serveur utilisent le même moteur (`src/domain/engine.ts`). 
 
 ## Envoyer de vrais SMS
 
-1. Créez un compte sur [Brevo](https://www.brevo.com), achetez des crédits SMS et créez une clé API.
-2. Dans `.env`, remplissez `BREVO_API_KEY` et `SMS_SENDER`, puis relancez `npm start`.
-3. À l'accueil, un champ « Mobile » apparaît. Le client reçoit un seul SMS, quand sa table est prête.
+### Gratuit : avec un téléphone Android
 
-`SMS_TEST=1` écrit les SMS dans la console sans rien envoyer. `SMS_MAX_PER_DAY` limite la dépense. La clé ne doit jamais être mise sur GitHub : `.env` est ignoré par git.
+L'application libre [SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway) (licence Apache 2.0) envoie les SMS avec la carte SIM du téléphone. TableVive ne paie rien : c'est votre forfait mobile qui compte les SMS. Il faut Android 6 ou plus récent ; cela ne marche pas avec un iPhone.
 
-Le numéro reste dans la mémoire du serveur et il est effacé après l'envoi. Il n'est ni enregistré ni affiché. Si l'envoi échoue, l'équipe est prévenue pour appeler le groupe de vive voix.
+1. Sur le téléphone, téléchargez le fichier `.apk` de la [dernière version](https://github.com/capcom6/android-sms-gateway/releases/latest) et installez-le. Autorisez l'envoi de SMS. Si l'autorisation est grisée (Android 15), ouvrez la fiche de l'application dans les réglages, touchez « Plus », puis « Autoriser les paramètres restreints ».
+2. Connectez le téléphone au même Wi-Fi que l'ordinateur. Dans l'application, activez « Local Server », pas « Cloud Server », puis touchez « Start Service ».
+3. Copiez `.env.example` en `.env` si ce n'est pas déjà fait, et recopiez ce que l'application affiche :
+
+```
+SMS_PHONE_URL=http://192.168.1.20:8080
+SMS_PHONE_USER=sms
+SMS_PHONE_PASSWORD=le-mot-de-passe-affiche
+```
+
+4. Vérifiez avec votre propre numéro : `npm run sms:test -- 0612345678`. Un numéro étranger s'écrit avec l'indicatif, comme `+216…`.
+5. Relancez `npm start` ou `npm run dev`. À l'accueil, un champ « Mobile » apparaît.
+
+Limites à connaître :
+
+- « Illimité » ne l'est pas toujours. Par exemple, [les tarifs SFR d'octobre 2024](https://static.s-sfr.fr/media/tarifs/TF_221024/bt_mobile_221024_2.pdf) indiquent 200 destinataires différents par mois sur plusieurs forfaits. Lisez les conditions du vôtre, aussi pour l'usage professionnel : au-delà, l'opérateur peut facturer ou bloquer. C'est parfait pour tester ; pour un restaurant très fréquenté, préférez Brevo ou la file par QR code, gratuite et sans SMS.
+- Le client voit le numéro du téléphone et peut y répondre. Évitez votre numéro personnel.
+- Le téléphone doit rester allumé, chargé et sur le même Wi-Fi. Si son adresse change, corrigez `SMS_PHONE_URL`.
+- L'application garde l'historique des messages, avec les numéros, sur le téléphone. Videz-le régulièrement.
+- Le Wi-Fi des clients doit être séparé : le mot de passe circule sans chiffrement entre l'ordinateur et le téléphone.
+
+### Payant : avec Brevo
+
+Créez un compte sur [Brevo](https://www.brevo.com), achetez des crédits SMS, créez une clé API, puis remplissez `BREVO_API_KEY` et `SMS_SENDER` dans `.env`. Si les deux solutions sont remplies, le téléphone est utilisé.
+
+### Dans les deux cas
+
+Le client reçoit un seul SMS, quand sa table est prête. Si l'envoi échoue, l'équipe est prévenue pour appeler le groupe de vive voix. `SMS_TEST=1` écrit les SMS dans la console sans rien envoyer, et `SMS_MAX_PER_DAY` limite le nombre d'envois.
+
+Dans TableVive, le numéro reste en mémoire et il est effacé après l'envoi. Il n'est ni enregistré ni affiché. Ne mettez jamais le mot de passe ou la clé sur GitHub : `.env` est ignoré par git.
 
 ## Brancher la caméra
 
@@ -110,7 +137,7 @@ Le modèle est [YOLOX-m](https://github.com/Megvii-BaseDetection/YOLOX) (Megvii,
 
 ## Ce qui n'existe pas encore
 
-- Les SMS ont été essayés avec un faux service, pas encore avec un vrai compte Brevo.
+- Les SMS ont été essayés avec un faux téléphone et un faux Brevo, pas encore en vrai.
 - L'application pour montre : c'est un aperçu.
 - La caméra a été essayée avec des vidéos, pas encore dans un vrai restaurant. Les caméras réseau (RTSP) ne sont pas lues : il faut une caméra branchée à l'ordinateur.
 - Des comptes par serveur : toute l'équipe partage un code.

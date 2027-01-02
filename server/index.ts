@@ -8,7 +8,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { Engine, newCode, newState, upgrade } from '../src/domain/engine';
 import { lineView } from '../src/domain/estimate';
 import { toE164 } from '../src/domain/phone';
-import { sendSms, smsMode } from './sms';
+import { sendSms, smsLabel, smsMode } from './sms';
 import { guestMay, guestView, lineMay, parseAction } from '../src/domain/access';
 import { cleanLayout } from '../src/domain/layout';
 import type { State } from '../src/domain/types';
@@ -103,5 +103,5 @@ http.listen(PORT, () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);
   console.log(`\nSuivi des tables${DEMO ? ' (démonstration)' : ''}`);
   for (const h of ['localhost', ...ips]) console.log(`  http://${h}:${DEMO ? 5173 : PORT}`);
-  console.log(`  Code de l'équipe : ${PIN}\n  Jeton de la caméra : ${TOKEN} (page http://localhost:${DEMO ? 5173 : PORT}/camera.html)\n  SMS : ${{ off: 'désactivés (BREVO_API_KEY manquant)', test: 'essai, rien ne part', on: 'actifs' }[smsMode]}\n`);
+  console.log(`  Code de l'équipe : ${PIN}\n  Jeton de la caméra : ${TOKEN} (page http://localhost:${DEMO ? 5173 : PORT}/camera.html)\n  SMS : ${smsLabel}\n`);
 });

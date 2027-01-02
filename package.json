@@ -13,6 +13,7 @@
     "build:page": "tsc --noEmit && vite build --mode page",
     "start": "tsx --env-file-if-exists=.env server/index.ts",
     "camera:model": "node scripts/camera-model.mjs",
+    "sms:test": "tsx --env-file-if-exists=.env server/sms-test.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
