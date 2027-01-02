@@ -116,6 +116,8 @@ La vidéo mène un service d'essai avec les vraies règles de TableVive : chrono
 
 - **Serveurs** : « serveur ? » est une estimation (debout près de clients assis). Touchez un serveur et confirmez : la couleur de sa tenue sert à reconnaître ses collègues, et leur passage arrête l'alerte. Aucun visage n'est reconnu.
 - **SMS** : si les SMS sont activés sur le serveur, entrez votre propre numéro dans la file de l'essai. Un vrai SMS part quand une table se libère. Il compte dans la limite par jour.
+- **Bilan** : arrivée, durée à table, attente avant le premier passage et nombre de passages, table par table, avec un fichier pour Excel. Une correction (serveur, zone) refait le bilan depuis le début. Les mesures sont par table, jamais par serveur : la CNIL rappelle que des salariés ne doivent pas être [sous surveillance permanente](https://www.cnil.fr/fr/la-videosurveillance-au-travail).
+- **Zones** : choisissez une table, puis « Tracer sa zone » pour entourer la table et ses chaises point par point. Vos corrections sont retrouvées quand vous rouvrez la même vidéo.
 - **Jumeau 3D** : une salle 3D construite à partir de la vidéo, qui suit son service. Les distances sont approximatives.
 - **Enregistrer un extrait** : un fichier vidéo avec les cadres et les visages floutés.
 - **Vitesse** : l'analyse utilise la carte graphique si elle donne le même résultat que le processeur, plus vite. Sinon, la première lecture est ralentie, puis la vidéo repasse à sa vitesse.

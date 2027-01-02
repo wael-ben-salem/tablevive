@@ -2,14 +2,20 @@
 import type { Reading } from '../domain/types';
 import { BENCH, CHAIR, PERSON, TABLE, inside, iou, isDish, overlap, type Box, type Det } from './vision';
 
-export interface Zone extends Box { key: number; /** Numéro dans TableVive, choisi par un humain. */ table: number | null; byHand: boolean }
+export interface Zone extends Fenced { key: number; /** Numéro dans TableVive, choisi par un humain. */ table: number | null; byHand: boolean }
 export interface Seen { guests: number; plates: number; seats: number; confidence: number; /** Quelqu'un passe devant : on ne sait pas. */ hidden: boolean }
 
+export interface Pt { x: number; y: number }
+/** Zone tracée à la main autour d'une table et de ses chaises. Elle remplace alors l'attribution automatique. */
+export interface Fenced extends Box { poly?: Pt[] }
+export function within(p: Pt, poly: Pt[]) { let on = false; poly.forEach((a, i) => { const b = poly[(i || poly.length) - 1]; if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on; }); return on; }
+
 /** Table à laquelle se rattache une personne ou une chaise. Une seule au plus, sinon -1. */
-export function nearest(b: Box, zones: Box[], person: boolean): number {
+export function nearest(b: Box, zones: Fenced[], person: boolean): number {
+  const drawn = zones.findIndex((z) => z.poly && within({ x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 }, z.poly)); if (drawn >= 0) return drawn;
   const pw = b.x2 - b.x1, ph = b.y2 - b.y1; let best = -1, top = -0.1;
   zones.forEach((z, i) => {
-    const w = z.x2 - z.x1, h = z.y2 - z.y1;
+    if (z.poly) return; const w = z.x2 - z.x1, h = z.y2 - z.y1;
     if (pw < 0.2 * Math.min(w, h * 3)) return; // bien plus petit que la table : quelqu'un au loin
     if (person && pw > 1.3 * w) return; // bien plus large que la table : quelqu'un devant, pas à cette table
     if (person && b.y2 < z.y1 - 0.12 * ph) return; // entièrement au-dessus du plateau
@@ -22,7 +28,7 @@ export function nearest(b: Box, zones: Box[], person: boolean): number {
 }
 
 /** Ce qui se passe à chaque table sur une image. */
-export function observe(zones: Box[], dets: Det[]): Seen[] {
+export function observe(zones: Fenced[], dets: Det[]): Seen[] {
   const guests = zones.map((): Det[] => []), chairs = zones.map((): Det[] => []), plates = zones.map(() => 0), others: Det[] = [];
   for (const d of dets) {
     if (d.c === PERSON) { const i = nearest(d, zones, true); if (i < 0) others.push(d); else guests[i].push(d); }

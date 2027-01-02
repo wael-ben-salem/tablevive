@@ -30,12 +30,14 @@ export function prepare(px: Uint8ClampedArray, w: number, h: number): { input: F
 }
 
 /** Sortie du modèle vers des boîtes en pixels de l'image, sans doublons. */
-export function decode(out: Float32Array, scale: number): Det[] {
+/** Sous ce seuil, une personne ne compte que si on la suivait déjà : souvent quelqu'un à moitié caché. */
+const WEAK = 0.12;
+export function decode(out: Float32Array, scale: number, weak = false): Det[] {
   const all: Det[] = []; let p = 0;
   for (const step of [8, 16, 32]) for (let y = 0; y < SIZE / step; y++) for (let x = 0; x < SIZE / step; x++, p += 85) {
     if (out[p + 4] < 0.1) continue;
     let c = 0; for (let k = 1; k < 80; k++) if (out[p + 5 + k] > out[p + 5 + c]) c = k;
-    const s = out[p + 4] * out[p + 5 + c]; if (s < minScore(c)) continue;
+    const s = out[p + 4] * out[p + 5 + c]; if (weak ? c !== PERSON || s < WEAK || s >= minScore(c) : s < minScore(c)) continue;
     const cx = ((out[p] + x) * step) / scale, cy = ((out[p + 1] + y) * step) / scale, w = (Math.exp(out[p + 2]) * step) / scale, h = (Math.exp(out[p + 3]) * step) / scale;
     all.push({ c, s, x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2 });
   }

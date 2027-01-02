@@ -111,3 +111,4 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1.5px solid var(-
 .rank{display:grid;grid-template-columns:76px minmax(0,1fr) 54px;gap:10px;align-items:center}.rank i{display:block;height:22px;border-radius:0 6px 6px 0}
 .scr form.card,.scr form label{color:inherit}.scr input{background:#fff;border-color:#7fa2a5}
 @media(max-width:560px){form.form[style]{grid-template-columns:1fr 84px!important}}
+.wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:10px 12px;border-top:1px solid var(--line);white-space:nowrap}th:first-child{text-align:left}thead th{border:0;font-size:14px;color:var(--soft);font-weight:600;vertical-align:bottom;white-space:normal}

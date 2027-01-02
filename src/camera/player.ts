@@ -3,7 +3,8 @@
 import { isLate } from '../domain/estimate';
 import type { TableStatus } from '../domain/types';
 import { tableLabel, urgent } from '../ui/format';
-import { Finder, nearest } from './room';
+import { Finder, nearest, type Pt } from './room';
+import { measure, type TableReport } from './report';
 import { STEP, Studio } from './studio';
 import { Tracker, between, outfitOf, type Look, type Outfit, type Person } from './track';
 import { BENCH, CHAIR, inside, type Box, type Det } from './vision';
@@ -12,18 +13,18 @@ export const ROLE = { client: '#8ecbff', serveur: '#ffe584', debout: '#dfe9e7' }
 const COLOR: Record<TableStatus, string> = { free: '#3fdc96', busy: '#ff6b73', dirty: '#ffab45' }, DARK = '#08242b', FONT = 'Figtree,system-ui,sans-serif';
 export interface Show { chairs: boolean; people: boolean; trails: boolean; blur: boolean }
 export type Pick = { table: number } | { person: Person } | null;
-type Answer = { type: 'ready' } | { type: 'error'; text: string } | { type: 'dets'; run: number; ms: number; dets: Det[]; gpu: boolean };
+type Answer = { type: 'ready' } | { type: 'error'; text: string } | { type: 'dets'; run: number; ms: number; dets: Det[]; weak: Det[]; gpu: boolean };
 
 export class Player {
   phase: 'load' | 'find' | 'play' | 'error' = 'load';
   error = ''; ms = 0; gpu = false; done = 0; total = 0; waiting = true; wanted = true; loops = 0; zoom = 1;
   studio: Studio | null = null;
   show: Show = { chairs: true, people: true, trails: false, blur: true };
-  pick: Pick = null; drag: Box | null = null; people: Person[] = [];
+  pick: Pick = null; drag: Box | null = null; /** Zone en cours de tracé. */ fence: Pt[] | null = null; people: Person[] = [];
   private video = document.createElement('video'); private scan = document.createElement('video');
-  private worker: Worker; private run = 0; private frames: Look[] = []; private asks = new Map<number, (a: { dets: Det[] }) => void>(); private ready!: Promise<void>;
+  private worker: Worker; private run = 0; private frames: Look[] = []; private asks = new Map<number, (a: { dets: Det[]; weak: Det[] }) => void>(); private ready!: Promise<void>;
   private shot = document.createElement('canvas'); private pixels = this.shot.getContext('2d', { willReadFrequently: true })!; private tiny = document.createElement('canvas'); private tinyCtx = this.tiny.getContext('2d')!;
-  private step = STEP; private k = -1; private raf = 0; private painted = 0; private dead = false; private trails = new Map<number, { x: number; y: number; at: number; role: string }[]>(); private heat = new Float32Array(48 * 27); private banner: { text: string; alert: boolean; until: number } | null = null; private recorder: MediaRecorder | null = null;
+  private step = STEP; private k = -1; private raf = 0; private painted = 0; private reportKey = ''; private reported: TableReport[] = []; private dead = false; private trails = new Map<number, { x: number; y: number; at: number; role: string }[]>(); private heat = new Float32Array(48 * 27); private banner: { text: string; alert: boolean; until: number } | null = null; private recorder: MediaRecorder | null = null;
 
   /** `slow` : un time-lapse se regarde au ralenti pour retrouver un rythme normal. */
   constructor(private canvas: HTMLCanvasElement, private src: string, private slow: number, private now: number, private opened: (s: Studio) => void) {
@@ -54,16 +55,21 @@ export class Player {
     this.studio = new Studio(this.shot.width, this.shot.height, this.now); this.studio.adopt(finder); this.opened(this.studio); this.done = 0; this.phase = 'play';
     /* Ordinateur lent : une image par seconde suffit, les cadres glissent entre les deux. */
     if (this.ms > 600) { this.studio.step = 1; this.step = this.slow; this.total = Math.max(1, Math.ceil((d - 0.05) / this.step)); }
-    const tracker = new Tracker();
-    for (let k = 0; k < this.total; k++) { const { dets, outfit } = await this.look(k * this.step); if (this.dead) return; this.frames[k] = tracker.push(dets, outfit); this.done = k + 1; }
+    const tracker = new Tracker(this.studio.step);
+    for (let k = 0; k < this.total; k++) { const { dets, weak, outfit } = await this.look(k * this.step); if (this.dead) return; this.frames[k] = tracker.push(dets, outfit, weak); this.done = k + 1; }
   }
-  private async look(t: number): Promise<{ dets: Det[]; outfit: (b: Box) => Outfit | null }> {
-    const v = this.scan, at = Math.min(t + 0.01, v.duration - 0.05); if (Math.abs(v.currentTime - at) > 1e-3) await new Promise<void>((ok) => { v.onseeked = () => ok(); v.currentTime = at; }); if (this.dead) return { dets: [], outfit: () => null };
+  private async look(t: number): Promise<{ dets: Det[]; weak: Det[]; outfit: (b: Box) => Outfit | null }> {
+    const v = this.scan, at = Math.min(t + 0.01, v.duration - 0.05); if (Math.abs(v.currentTime - at) > 1e-3) await new Promise<void>((ok) => { v.onseeked = () => ok(); v.currentTime = at; }); if (this.dead) return { dets: [], weak: [], outfit: () => null };
     const { width: w, height: h } = this.shot; this.pixels.drawImage(v, 0, 0, w, h); const im = this.pixels.getImageData(0, 0, w, h), id = ++this.run, px = im.data.slice().buffer;
-    const { dets } = await new Promise<{ dets: Det[] }>((ok) => { this.asks.set(id, ok); this.worker.postMessage({ run: id, px, w, h }, [px]); });
-    return { dets, outfit: (b) => outfitOf(im.data, w, h, b) };
+    const { dets, weak } = await new Promise<{ dets: Det[]; weak: Det[] }>((ok) => { this.asks.set(id, ok); this.worker.postMessage({ run: id, px, w, h }, [px]); });
+    return { dets, weak, outfit: (b) => outfitOf(im.data, w, h, b) };
   }
 
+  /** Mesures sur tout ce qui est déjà analysé, refaites après une correction. */
+  report(): TableReport[] {
+    const s = this.studio; if (!s || !this.done || this.phase !== 'play') return []; const key = `${s.edits}/${this.done >= this.total ? 'fin' : Math.floor(this.done / 5)}`;
+    if (key !== this.reportKey) { this.reportKey = key; this.reported = measure(this.frames.slice(0, this.done), s.zones, s.roles, s.step, this.slow); } return this.reported;
+  }
   toggle() { this.wanted = !this.wanted; if (!this.wanted) this.video.pause(); }
   flash(text: string, alert: boolean) { this.banner = { text, alert, until: performance.now() + 5000 }; }
   get seconds() { return this.video.currentTime; }
@@ -120,6 +126,8 @@ export class Player {
       if (t.status === 'busy' && t.visitedAt == null) { const part = Math.min(1, (s.state.now - t.since) / (s.state.settings.delay * 60)); g.fillStyle = 'rgba(8,36,43,.7)'; g.fillRect(z.x1, z.y2 - 7 * u, w, 7 * u); g.fillStyle = isLate(s.state, t) ? '#ff2f3d' : '#fff'; g.fillRect(z.x1, z.y2 - 7 * u, w * part, 7 * u); }
       else if (s.seen[n]?.plates) tag(`vaisselle ${s.seen[n].plates}`, z.x1, z.y2, 'rgba(8,36,43,.72)', '#fff', 11);
     });
+    const outline = (q: Pt[], closed: boolean, dots: boolean, col: string) => { g.strokeStyle = col; g.lineWidth = 2.5 * u; g.setLineDash([9 * u, 6 * u]); g.beginPath(); q.forEach((a, n) => (n ? g.lineTo(a.x, a.y) : g.moveTo(a.x, a.y))); if (closed) g.closePath(); g.stroke(); g.setLineDash([]); if (dots) for (const a of q) { g.fillStyle = '#fff'; g.beginPath(); g.arc(a.x, a.y, 6 * u, 0, 7); g.fill(); g.strokeStyle = DARK; g.stroke(); } };
+    for (const z of s.zones) if (z.poly) outline(z.poly, true, this.pick != null && 'table' in this.pick && this.pick.table === z.table, '#fff'); if (this.fence) outline(this.fence, false, true, '#ffe584');
     if (this.drag) { const d = this.drag; g.strokeStyle = '#fff'; g.lineWidth = 2 * u; g.setLineDash([8, 6]); g.strokeRect(d.x1, d.y1, d.x2 - d.x1, d.y2 - d.y1); g.setLineDash([]); }
     if (this.banner && now < this.banner.until) { const b = this.banner; g.font = `700 ${19 * u}px ${FONT}`; tag(b.text, (W - g.measureText(b.text).width) / 2, 46 * u, b.alert ? '#ff2f3d' : '#effaf7', b.alert ? '#fff' : DARK, 19); }
   }
