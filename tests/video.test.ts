@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Finder, nearest } from '../src/camera/room';
+import { measure, toCsv } from '../src/camera/report';
 import { Studio, planFrom } from '../src/camera/studio';
 import { Roles, Tracker, alike, between, outfitOf, type Look, type Person } from '../src/camera/track';
 import { CHAIR, PERSON, TABLE, type Det } from '../src/camera/vision';
 import { cleanLayout } from '../src/domain/layout';
-import { Engine, READS, newState } from '../src/domain/engine';
+import { stays } from '../src/domain/estimate';
+import { Engine, READS, newState, upgrade } from '../src/domain/engine';
 
 const box = (c: number, x: number, y: number, w: number, h: number): Det => ({ c, s: 0.9, x1: x, y1: y, x2: x + w, y2: y + h });
 const table = box(TABLE, 400, 300, 160, 70), left = box(PERSON, 320, 240, 80, 150), right = box(PERSON, 560, 240, 80, 150), waiter = box(PERSON, 440, 130, 80, 250);
@@ -66,4 +68,36 @@ it('sort de la file le groupe qui s\'assoit à la table gardée', () => {
 it('ne propose pas une table où la caméra voit quelqu\'un s\'asseoir', () => {
   const e = new Engine(newState({ name: 'x', w: 8, d: 7, door: { wall: 's', at: 0 }, tables: [{ id: 1, x: 0, z: 0, rot: 0, shape: 'carree', seats: 4 }], items: [], camera: { x: 0, z: 3, h: 3, rot: 180, tilt: 26 } }, { demo: false })); const see = (guests: number) => e.dispatch({ type: 'detect', tables: [{ id: 1, guests, plates: 0 }] });
   see(1); e.dispatch({ type: 'queueAdd', name: 'Nora', size: 4 }); expect(e.state.queue[0].status).toBe('waiting'); see(0); expect(e.state.queue[0]).toMatchObject({ status: 'notified', table: 1 });
+});
+
+describe('bilan de la vidéo', () => {
+  const frames = (...parts: [number, Det[]][]) => track(parts.flatMap(([n, d]) => Array(n).fill(d)), (x) => (x.x1 === waiter.x1 ? red : grey)), zone = [{ ...table, key: 1, table: 7, byHand: false }], known = (f: Look[]) => { const r = new Roles(), p = f.flatMap((x) => x.people).find((x) => x.x1 === waiter.x1); if (p) r.tell(p, 'serveur'); return r; };
+  it('mesure la durée à table, l\'attente et chaque passage', () => {
+    const f = frames([4, []], [10, [left, right]], [3, [left, right, waiter]], [10, [left, right]], [4, [left, right, waiter]], [5, [left]], [12, []]), [t] = measure(f, zone, known(f), 1, 1);
+    expect(t).toMatchObject({ id: 7, busy: 32, visits: 2, maybe: 0, wait: 10, stay: 32, open: false }); expect(t.stays).toEqual([{ from: 4, to: 36, guests: 2, first: 10, sure: 2, maybe: 0, early: false, late: false }]);
+    expect(toCsv([t])).toContain('7;4,0;36,0;32,0;oui;2;10,0;2;0');
+  });
+  it('ignore un passant et une absence courte, signale une durée incomplète', () => {
+    const [a] = measure(frames([5, []], [2, [left]], [10, []]), zone, new Roles(), 1, 1); expect(a.stays).toHaveLength(0);
+    const [b] = measure(frames([10, [left]], [4, []], [10, [left]]), zone, new Roles(), 1, 1); expect(b.stays).toHaveLength(1); expect(b.stays[0]).toMatchObject({ early: true, late: true, first: null }); expect(b.wait).toBeNull();
+    const [c] = measure(frames([2, []], [10, [left]], [10, []], [10, [right]], [10, []]), zone, new Roles(), 1, 0.5); expect(c.stays.map((s) => [s.from, s.to])).toEqual([[1, 6], [11, 16]]);
+  });
+  it('marque « estimé » un passage dont personne n\'a confirmé le serveur', () => { const f = frames([6, [left, right]], [8, [left, right, waiter]], [6, [left, right]]), [t] = measure(f, zone, new Roles(), 1, 1); expect(t).toMatchObject({ visits: 0, maybe: 1 }); });
+});
+describe('zones et personnes cachées', () => {
+  it('suit une zone tracée à la main, et la retrouve après rechargement', () => {
+    const s = studio(), far = box(PERSON, 100, 100, 80, 150), [l] = track([[left, far]]); s.fence(1, [{ x: 80, y: 80 }, { x: 220, y: 80 }, { x: 220, y: 300 }, { x: 80, y: 300 }]); s.show(l); expect([...s.at.values()]).toEqual([-1, 0]);
+    const again = studio(); expect(again.restore(s.save())).toBe(true); expect(again.zones[0].poly![1].x).toBeCloseTo(220); expect(again.restore('[{"table":1}]')).toBe(false); expect(again.restore('x')).toBe(false);
+    s.fence(1, null); s.show(l); expect([...s.at.values()]).toEqual([0, -1]);
+  });
+  it('retrouve une personne cachée 6 secondes, pas une autre habillée autrement', () => {
+    const t = new Tracker(1), id = t.push([left], () => red).people[0].id; for (let i = 0; i < 6; i++) t.push([], () => red); expect(t.push([left], () => red).people[0].id).toBe(id);
+    const u = new Tracker(1), a = u.push([left], () => red).people[0].id; for (let i = 0; i < 6; i++) u.push([], () => red); expect(u.push([left], () => grey).people[0].id).not.toBe(a);
+  });
+  it('une détection faible prolonge un suivi sans en créer un', () => { const t = new Tracker(1), weak = { ...left, s: 0.2 }; expect(t.push([], () => grey, [weak]).people).toHaveLength(0); const id = t.push([left], () => grey).people[0].id; expect(t.push([], () => grey, [weak]).people[0].id).toBe(id); });
+});
+it('compte les passages et la durée par table, même sur un service enregistré avant cette version', () => {
+  const old = JSON.parse(JSON.stringify(newState(undefined, { demo: false }))); old.stats.byTable = { 2: { n: 1, wait: 60, late: 0 } }; for (const t of old.tables) delete t.visits;
+  const e = new Engine(upgrade(old)); e.dispatch({ type: 'seat', table: 2, guests: 2 }); e.tick(120); e.dispatch({ type: 'visit', table: 2 }); e.tick(480); e.dispatch({ type: 'phase', table: 2, phase: 1 }); e.dispatch({ type: 'leave', table: 2 });
+  expect(stays(e.state)).toEqual([{ id: 2, n: 1, time: 600, visits: 2, wait: 90 }]);
 });

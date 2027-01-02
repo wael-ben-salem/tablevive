@@ -33,6 +33,8 @@ export function lineView(s: State, code: string): LineView {
 }
 /** Attente moyenne avant le premier passage, table par table, de la plus oubliée à la mieux suivie. */
 export function forgotten(s: State) { return s.tables.flatMap((t) => { const b = s.stats.byTable[t.id]; return b?.n ? [{ id: t.id, n: b.n, late: b.late, wait: b.wait / b.n }] : []; }).sort((a, b) => b.wait - a.wait); }
+/** Durée à table et passages, table par table, pour les clients déjà repartis. */
+export function stays(s: State) { return s.tables.flatMap((t) => { const b = s.stats.byTable[t.id], n = b?.stays; return n ? [{ id: t.id, n, time: b.time / n, visits: b.visits / n, wait: b.n ? b.wait / b.n : null }] : []; }); }
 export interface Task { table: Table; rank: number; tone: 'red' | 'orange' | 'plain'; text: string; done: 'visit' | 'clean' | 'checked'; since: number; countdown: boolean }
 export function tasks(s: State, label: Record<string, string>): Task[] {
   const out: Task[] = [];

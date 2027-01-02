@@ -10,6 +10,8 @@ export interface Table {
   id: number; seats: number; status: TableStatus;
   since: number; guests: number;
   visitedAt: number | null; lastVisitAt: number;
+  /** Passages de l'équipe depuis l'arrivée de ces clients. */
+  visits: number;
   phase: number; phaseAt: number;
   call: Call | null; claimedBy: string | null;
   heldFor: number | null;
@@ -37,7 +39,7 @@ export interface Party { id: number; name: string; size: number; at: number; sta
 export interface Booking { id: number; name: string; size: number; at: number }
 export interface Frame { at: number; cells: string }
 export interface Settings { delay: number; escalate: number; mealMinutes: [number, number, number]; currency: string; ticket: number; sound: boolean; rush: 'calme' | 'normal' | 'rush' }
-export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[]; moods: Record<Mood, number>; byTable: Record<number, { n: number; wait: number; late: number }> }
+export interface Stats { revenue: number; covers: number; late: number; turns: number; waits: number[]; moods: Record<Mood, number>; byTable: Record<number, { n: number; wait: number; late: number; /** Groupes repartis, secondes à table et passages, cumulés. */ stays: number; time: number; visits: number }> }
 export interface LogLine { at: number; text: string }
 export interface Message { at: number; to: string; text: string }
 export interface State {

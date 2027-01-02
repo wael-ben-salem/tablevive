@@ -2,7 +2,7 @@
 import { Engine, newState } from '../domain/engine';
 import type { Layout, TableSpec } from '../domain/layout';
 import type { Action } from '../domain/types';
-import { Counter, observe, type Finder, type Seen, type Zone } from './room';
+import { Counter, observe, type Finder, type Pt, type Seen, type Zone } from './room';
 import { Roles, type Look, type Person, type Role } from './track';
 import { PERSON } from './vision';
 
@@ -35,7 +35,10 @@ export class Studio {
   pace = 20;
   private counter = new Counter([]);
   private readAt = 0;
-  private near = new Map<number, number>();
+  /** Change à chaque correction humaine : le bilan est alors refait. */
+  edits = 0;
+  /** Présence d'un serveur sûr à chaque table : depuis, absent depuis, passage déjà compté. */
+  private near = new Map<number, { on: number; off: number; told: boolean }>();
   private full = new Set<number>();
   private seats = new Map<number, number>();
   constructor(private w: number, private h: number, now: number) { this.engine = new Engine(Object.assign(newState({ name: 'Salle de la vidéo', w: 8, d: 7, door: { wall: 's', at: 0 }, tables: [], items: [], camera: { x: 0, z: 3, h: 3, rot: 180, tilt: 26 } }, { demo: false, now }), { speed: 1 })); }
@@ -47,9 +50,21 @@ export class Studio {
     this.zones = [...finder.zones].sort((a, b) => a.y2 - b.y2 || a.x1 - b.x1).map((z, i) => ({ ...z, table: i + 1 }));
     for (const z of this.zones) this.seats.set(z.table!, finder.estimate(z.key)); this.plan();
   }
-  add(b: Pick<Zone, 'x1' | 'y1' | 'x2' | 'y2'>) { const id = Math.max(0, ...this.zones.map((z) => z.table!)) + 1; this.zones = [...this.zones, { ...b, key: 1000 + id, table: id, byHand: true }]; this.seats.set(id, 4); this.plan(); return id; }
-  remove(id: number) { this.zones = this.zones.filter((z) => z.table !== id); this.plan(); }
-  resize(id: number, seats: number) { this.seats.set(id, seats); this.plan(); }
+  add(b: Pick<Zone, 'x1' | 'y1' | 'x2' | 'y2'>) { const id = Math.max(0, ...this.zones.map((z) => z.table!)) + 1; this.zones = [...this.zones, { ...b, key: 1000 + id, table: id, byHand: true }]; this.seats.set(id, 4); this.edits++; this.plan(); return id; }
+  remove(id: number) { this.zones = this.zones.filter((z) => z.table !== id); this.edits++; this.plan(); }
+  resize(id: number, seats: number) { this.seats.set(id, seats); this.edits++; this.plan(); }
+  /** Zone tracée point par point autour d'une table. `null` : retour à l'attribution automatique. */
+  fence(id: number, poly: Pt[] | null) { this.zones = this.zones.map((z) => (z.table === id ? { ...z, poly: poly ?? undefined } : z)); this.edits++; this.counter = new Counter(this.zones); }
+  tell(p: Person, kind: 'client' | 'serveur' | null) { this.roles.tell(p, kind); this.edits++; }
+  /** Zones corrigées, en fractions de l'image, pour retrouver la même vidéo. */
+  save(): string { const { w, h } = this; return JSON.stringify(this.zones.map((z) => ({ table: z.table, seats: this.seats.get(z.table!), x1: z.x1 / w, y1: z.y1 / h, x2: z.x2 / w, y2: z.y2 / h, poly: z.poly?.map((p) => ({ x: p.x / w, y: p.y / h })) }))); }
+  restore(raw: string | null) {
+    try {
+      const { w, h } = this, ok = (...v: unknown[]) => v.every((x) => typeof x === 'number' && x >= -0.5 && x <= 1.5), list = (JSON.parse(raw ?? 'null') as (Zone & { seats: number })[]).filter((z) => ok(z.x1, z.y1, z.x2, z.y2) && Number.isInteger(z.table)); if (!list.length) return false;
+      this.zones = list.map((z, i) => ({ key: i + 1, table: z.table, byHand: true, x1: z.x1 * w, y1: z.y1 * h, x2: z.x2 * w, y2: z.y2 * h, ...(Array.isArray(z.poly) && z.poly.length > 2 && z.poly.every((p) => ok(p.x, p.y)) && { poly: z.poly.map((p) => ({ x: p.x * w, y: p.y * h })) }) }));
+      for (const z of list) this.seats.set(z.table!, [2, 4, 6, 8].includes(z.seats) ? z.seats : 4); this.plan(); return true;
+    } catch { return false; }
+  }
   private plan() { this.counter = new Counter(this.zones); this.near.clear(); this.engine.dispatch({ type: 'layout', layout: planFrom(this.zones, (z) => this.seats.get(z.table!) ?? 4, this.w, this.h) }); this.seen = observe(this.zones, []); }
 
   role(p: Person): Role { return this.roles.of(p); }
@@ -61,13 +76,14 @@ export class Studio {
     if (this.readAt >= READ) {
       this.readAt = 0; const list = this.counter.read();
       /* Plus de clients que de places estimées, deux fois de suite : la table est plus grande que prévu. */
-      for (const r of list) { const n = this.seats.get(r.id) ?? 4, more = r.guests > n && r.confidence >= 0.6; if (more && this.full.has(r.id) && n < 8) this.resize(r.id, Math.min(8, Math.ceil(r.guests / 2) * 2)); if (more) this.full.add(r.id); else this.full.delete(r.id); }
+      for (const r of list) { const n = this.seats.get(r.id) ?? 4, more = r.guests > n && r.confidence >= 0.6; if (more && this.full.has(r.id) && n < 8) { this.seats.set(r.id, Math.min(8, Math.ceil(r.guests / 2) * 2)); this.plan(); } if (more) this.full.add(r.id); else this.full.delete(r.id); }
       this.engine.dispatch({ type: 'detect', tables: list });
     }
     /* Seul un serveur montré par un humain, ou portant la même tenue, arrête une alerte. Il doit rester une seconde. */
     this.zones.forEach((z, i) => {
-      const there = look.people.some((_, j) => at[j] === i && roles[j].kind === 'serveur' && roles[j].sure), n = there ? (this.near.get(z.table!) ?? 0) + 1 : 0, t = this.state.tables.find((x) => x.id === z.table); this.near.set(z.table!, n);
-      if ((n - 1) * this.step >= 1 && t?.status === 'busy' && (t.visitedAt == null || t.call || t.unhappy)) this.engine.dispatch({ type: 'visit', table: t.id });
+      const there = look.people.some((_, j) => at[j] === i && roles[j].kind === 'serveur' && roles[j].sure), n = this.near.get(z.table!) ?? { on: 0, off: 0, told: false }, t = this.state.tables.find((x) => x.id === z.table); this.near.set(z.table!, n);
+      if (there) { n.on += this.step; n.off = 0; } else { n.off += this.step; if (n.off > 3) Object.assign(n, { on: 0, told: false }); return; }
+      if (n.on > 1 && t?.status === 'busy' && (!n.told || t.visitedAt == null || t.call || t.unhappy)) { n.told = true; this.engine.dispatch({ type: 'visit', table: t.id }); }
     });
     this.engine.tick(this.step * this.pace);
   }

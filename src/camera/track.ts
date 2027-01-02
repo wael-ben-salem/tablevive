@@ -1,5 +1,5 @@
 /* Suit chaque personne d'une image à l'autre et estime son rôle. Aucun visage, aucune identité : seulement des boîtes et la couleur des vêtements. */
-import { nearest } from './room';
+import { nearest, type Fenced } from './room';
 import { PERSON, iou, type Box, type Det } from './vision';
 
 /** Couleurs du buste : 12 teintes, puis 4 niveaux de gris. La somme vaut 1. */
@@ -25,20 +25,29 @@ export function outfitOf(px: Uint8ClampedArray, w: number, h: number, b: Box): O
 export const alike = (a: Outfit, b: Outfit) => a.reduce((s, v, i) => s + Math.min(v, b[i]), 0);
 export const SAME = 0.72;
 
-/** Donne le même numéro à une personne tant qu'elle reste visible. */
+/** Donne le même numéro à une personne tant qu'elle reste visible, et la retrouve si elle était cachée moins de 8 secondes.
+ *  Même principe que ByteTrack : on prévoit le déplacement, puis une détection faible peut prolonger un suivi, jamais en créer un. */
 export class Tracker {
-  private live: (Person & { age: number })[] = [];
+  private live: (Person & { age: number; vx: number; vy: number })[] = [];
   private next = 1;
-  push(dets: Det[], outfit: (b: Box) => Outfit | null): Look {
-    const seen = dets.filter((d) => d.c === PERSON).filter((d, i, all) => !all.some((o, j) => j < i && iou(o, d) > 0.6)).map((d): Person => ({ id: 0, s: d.s, x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2, outfit: outfit(d) })), pairs: [number, Person, Person][] = [];
-    for (const p of seen) for (const q of this.live) {
-      const h = Math.max(p.y2 - p.y1, q.y2 - q.y1), gap = Math.hypot((p.x1 + p.x2 - q.x1 - q.x2) / 2, p.y1 - q.y1) / h, o = iou(p, q), same = p.outfit && q.outfit ? alike(p.outfit, q.outfit) : 0.5;
-      if (o > 0.25 || (gap < 0.7 && same > 0.55)) pairs.push([o + 0.6 * same - gap, p, q]);
-    }
-    const taken = new Set<Person>();
-    for (const [, p, q] of pairs.sort((a, b) => b[0] - a[0])) { if (p.id || taken.has(q)) continue; p.id = q.id; taken.add(q); if (q.outfit) p.outfit = p.outfit ? q.outfit.map((v, i) => v * 0.7 + p.outfit![i] * 0.3) : q.outfit; }
+  private keep: number;
+  constructor(step = 0.5) { this.keep = Math.ceil(8 / step); }
+  push(dets: Det[], outfit: (b: Box) => Outfit | null, weak: Det[] = []): Look {
+    const person = (d: Det): Person => ({ id: 0, s: d.s, x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2, outfit: outfit(d) }), seen = dets.filter((d) => d.c === PERSON).filter((d, i, all) => !all.some((o, j) => j < i && iou(o, d) > 0.6)).map(person), taken = new Map<Person, (typeof this.live)[0]>();
+    const ahead = (q: (typeof this.live)[0]): Box => { const n = Math.min(3, q.age + 1); return { x1: q.x1 + q.vx * n, y1: q.y1 + q.vy * n, x2: q.x2 + q.vx * n, y2: q.y2 + q.vy * n }; };
+    const match = (list: Person[], ok: (o: number, gap: number, same: number, age: number) => boolean) => {
+      const pairs: [number, Person, (typeof this.live)[0]][] = [], used = new Set(taken.values());
+      for (const p of list) for (const q of this.live) {
+        if (used.has(q)) continue; const a = ahead(q), h = Math.max(p.y2 - p.y1, q.y2 - q.y1), far = (b: Box) => Math.hypot((p.x1 + p.x2 - b.x1 - b.x2) / 2, p.y1 - b.y1) / h, gap = Math.min(far(q), far(a)), o = Math.max(iou(p, q), iou(p, a)), same = p.outfit && q.outfit ? alike(p.outfit, q.outfit) : 0.5;
+        if (ok(o, gap, same, q.age)) pairs.push([o + 0.6 * same - gap - 0.02 * q.age, p, q]);
+      }
+      for (const [, p, q] of pairs.sort((a, b) => b[0] - a[0])) { if (p.id || used.has(q)) continue; p.id = q.id; used.add(q); taken.set(p, q); if (q.outfit) p.outfit = p.outfit ? q.outfit.map((v, i) => v * 0.7 + p.outfit![i] * 0.3) : q.outfit; }
+    };
+    match(seen, (o, gap, same, age) => (age <= 3 ? o > 0.25 || (gap < 0.7 && same > 0.55) : same > 0.65 && (o > 0.3 || gap < 0.8)));
+    const faint = weak.filter((d) => !seen.some((p) => iou(p, d) > 0.4)).map(person); match(faint, (o, _gap, same) => o > 0.4 && same > 0.5); seen.push(...faint.filter((p) => p.id));
     for (const p of seen) p.id ||= this.next++;
-    this.live = [...seen.map((p) => ({ ...p, age: 0 })), ...this.live.filter((q) => !taken.has(q) && ++q.age <= 3)];
+    const old = new Set(taken.values());
+    this.live = [...seen.map((p) => { const q = taken.get(p), n = q ? q.age + 1 : 1; return { ...p, age: 0, vx: q ? 0.5 * q.vx + (0.5 * (p.x1 + p.x2 - q.x1 - q.x2)) / 2 / n : 0, vy: q ? 0.5 * q.vy + (0.5 * (p.y1 - q.y1)) / n : 0 }; }), ...this.live.filter((q) => !old.has(q) && ++q.age <= this.keep)];
     return { dets, people: seen };
   }
 }
@@ -59,9 +68,10 @@ export class Roles {
     this.uniforms = this.uniforms.filter((u) => u.from !== p.id); if (kind) this.told.set(p.id, kind); else this.told.delete(p.id);
     if (kind === 'serveur' && p.outfit) this.uniforms.push({ from: p.id, outfit: p.outfit });
   }
-  get taught() { return this.uniforms.length; }
+  /** Revoit toute la vidéo avec ce qu'on sait maintenant : une correction vaut aussi pour le passé. */
+  replay(frames: Look[], zones: Fenced[]): { roles: Roles; at: number[][] } { const roles = new Roles(); roles.told = this.told; roles.uniforms = this.uniforms; return { at: frames.map((f) => roles.watch(f.people, zones)), roles }; }
   /** Table de chaque personne (-1 : aucune), après avoir mis à jour ce qu'on sait d'elle. */
-  watch(people: Person[], zones: Box[]): number[] {
+  watch(people: Person[], zones: Fenced[]): number[] {
     const at = people.map((p) => nearest(p, zones, true));
     people.forEach((p, i) => {
       const r = this.past.get(p.id) ?? { n: 0, at: 0, serving: 0, up: 0 }, h = p.y2 - p.y1, mates = at[i] < 0 ? [] : people.filter((q, j) => j !== i && at[j] === at[i]);
