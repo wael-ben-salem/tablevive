@@ -1,5 +1,6 @@
 import type { Party, State, Table } from './types';
 import { Engine } from './engine';
+import { linesText, readyLines } from './orders';
 const MIN = 60;
 export const band = (n: number) => (n < 3 ? 0 : n < 5 ? 1 : 2);
 /** Part du repas restant à chaque étape. */
@@ -33,11 +34,12 @@ export function lineView(s: State, code: string): LineView {
 }
 /** Attente moyenne avant le premier passage, table par table, de la plus oubliée à la mieux suivie. */
 export function forgotten(s: State) { return s.tables.flatMap((t) => { const b = s.stats.byTable[t.id]; return b?.n ? [{ id: t.id, n: b.n, late: b.late, wait: b.wait / b.n }] : []; }).sort((a, b) => b.wait - a.wait); }
-export interface Task { table: Table; rank: number; tone: 'red' | 'orange' | 'plain'; text: string; done: 'visit' | 'clean' | 'checked'; since: number; countdown: boolean }
+export interface Task { table: Table; rank: number; tone: 'red' | 'orange' | 'plain'; text: string; done: 'visit' | 'clean' | 'checked' | 'serve'; since: number; countdown: boolean }
 export function tasks(s: State, label: Record<string, string>): Task[] {
   const out: Task[] = [];
   for (const t of s.tables) {
-    const late = isLate(s, t);
+    const late = isLate(s, t), ready = readyLines(s, t.id);
+    if (ready.length) out.push({ table: t, rank: 1, tone: 'red', text: `À servir : ${linesText(ready)}`, done: 'serve', since: Math.min(...ready.map((l) => l.at)), countdown: false });
     if (late) out.push({ table: t, rank: 0, tone: 'red', text: t.escalated ? 'Responsable prévenu' : "Personne n'est passé", done: 'visit', since: t.since, countdown: true });
     else if (t.unhappy) out.push({ table: t, rank: 1, tone: 'red', text: 'Client déçu : allez le voir', done: 'visit', since: t.phaseAt, countdown: false });
     else if (t.call) out.push({ table: t, rank: 1, tone: 'red', text: label[t.call.kind] + (t.call.pay ? `, ${t.call.pay === 'carte' ? 'par carte' : 'en espèces'}` : '') + ((t.call.split ?? 1) > 1 ? `, en ${t.call.split} parts` : ''), done: 'visit', since: t.call.at, countdown: false });

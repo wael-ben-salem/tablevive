@@ -1,4 +1,6 @@
 import { cleanLayout, TEMPLATES, type Layout } from './layout';
+import { cleanMenu, sampleMenu } from './menu';
+import { applyOrder, isOrderAction, purgeOrders, readyLines, simulateOrders } from './orders';
 import { band, isLate, mealSeconds } from './estimate';
 import { PHASES, SERVERS, type Action, type CallKind, type Notice, type Party, type State, type Table } from './types';
 
@@ -27,6 +29,7 @@ export function newState(layout: Layout = TEMPLATES.bistrot, o: { demo?: boolean
   return {
     now, demo, speed: 1, auto: demo, opening: demo, layout, tables: layout.tables.map((t) => newTable(t.id, t.seats)), queue: [], log: [], messages: [], seq: 1, nextArrival: now + 2,
     stats: { revenue: 0, covers: 0, late: 0, turns: 0, waits: [], moods: { good: 0, ok: 0, bad: 0 }, byTable: {} }, bookings: [], history: [],
+    menu: demo ? sampleMenu() : { open: false, dishes: [], rev: 1 }, orders: [], orderNo: 0,
     settings: { delay: 5, escalate: 3, mealMinutes: [75, 95, 115], currency: '€', ticket: 28, sound: true, rush: 'normal' },
     week: demo ? [[2150, 62], [2380, 62], [2640, 66], [3120, 70], [5480, 98], [6950, 112], [4380, 90]] : [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]],
   };
@@ -35,7 +38,7 @@ export function newState(layout: Layout = TEMPLATES.bistrot, o: { demo?: boolean
 /** Complète un état enregistré par une version plus ancienne. */
 export function upgrade(s: State): State {
   const d = newState(s.layout, { demo: s.demo, now: s.now });
-  return { ...d, ...s, stats: { ...d.stats, ...s.stats }, settings: { ...d.settings, ...s.settings }, tables: s.tables.map((t) => ({ ...newTable(t.id, t.seats), ...t })), queue: s.queue.map((q) => ({ ...q, code: q.code ?? newCode(), coming: q.coming ?? false, sms: q.sms ?? 'none', booked: q.booked ?? null })) };
+  return { ...d, ...s, menu: cleanMenu(s.menu) ?? d.menu, stats: { ...d.stats, ...s.stats }, settings: { ...d.settings, ...s.settings }, tables: s.tables.map((t) => ({ ...newTable(t.id, t.seats), ...t })), queue: s.queue.map((q) => ({ ...q, code: q.code ?? newCode(), coming: q.coming ?? false, sms: q.sms ?? 'none', booked: q.booked ?? null })) };
 }
 
 /** Règles du service. Ne connaît ni React ni le réseau : le navigateur et le serveur utilisent la même classe. */
@@ -51,15 +54,22 @@ export class Engine {
   private R(a: number, b: number) { return a + this.rand() * (b - a); }
   private table(id: unknown) { return this.state.tables.find((t) => t.id === Number(id)); }
   private log(text: string) { this.state.log.unshift({ at: this.state.now, text }); this.state.log.length = Math.min(this.state.log.length, 40); }
-  private notify(text: string, level: Notice['level'] = 'info') { this.onNotice({ text, level }); }
+  private notify(text: string, level: Notice['level'] = 'info', to?: Notice['to']) { this.onNotice({ text, level, ...(to && { to }) }); }
 
   dispatch(a: Action) {
-    if (!['undo', 'speed', 'auto', 'reset', 'detect', 'layout'].includes(a.type)) { this.past.push(JSON.stringify(this.state)); if (this.past.length > 20) this.past.shift(); }
+    /* « Annuler » concerne la salle : ni la carte, ni les gestes des clients et de la cuisine, sauf « Servi ». */
+    if (!['undo', 'speed', 'auto', 'reset', 'detect', 'layout'].includes(a.type) && (!isOrderAction(a) || a.type === 'serve')) { this.past.push(JSON.stringify({ ...this.state, menu: undefined })); if (this.past.length > 20) this.past.shift(); }
     this.apply(a); this.assignQueue();
   }
 
   private apply(a: Action) {
     const s = this.state, t = 'table' in a ? this.table(a.table) : undefined;
+    if (isOrderAction(a)) {
+      /* Apporter un plat, c'est aussi passer à la table. Une demande en cours reste à traiter. */
+      const first = a.type === 'serve' && t?.visitedAt == null && readyLines(s, t?.id ?? 0).length > 0; applyOrder(s, a, (text, level, to) => this.notify(text, level, to));
+      if (first) { const { call, unhappy } = t!; t!.call = null; this.apply({ type: 'visit', table: t!.id }); Object.assign(t!, { call, unhappy }); }
+      return;
+    }
     switch (a.type) {
       case 'seat':
         if (t?.status !== 'free') return;
@@ -113,8 +123,13 @@ export class Engine {
       case 'week': if (s.week[a.day]) s.week[a.day][a.field ? 1 : 0] = clamp(a.value, 0, 1e7); return;
       case 'layout': return this.setLayout(a.layout, !!a.empty);
       case 'detect': return this.detect(a.tables);
-      case 'undo': { const u = this.past.pop(); if (u) { const { now, speed } = s; this.state = Object.assign(JSON.parse(u), { now, speed }); } return; }
-      case 'reset': this.past = []; this.reads.clear(); { const { settings, week, demo } = s; this.state = Object.assign(newState(s.layout, { demo, now: demo ? undefined : s.now }), { settings, week, bookings: demo ? [] : s.bookings }); } return;
+      case 'undo': { const u = this.past.pop(); if (u) {
+        const { now, speed, menu, orders, orderNo } = s, old = JSON.parse(u) as State;
+        /* Les commandes arrivées entre-temps restent. Seuls les plats marqués servis par le geste annulé redeviennent prêts. */
+        for (const o of orders) o.lines.forEach((l, i) => { const w = old.orders.find((x) => x.id === o.id)?.lines[i]; if (l.step === 3 && w?.step === 2) { l.step = 2; l.at = w.at; } });
+        this.state = Object.assign(old, { now, speed, menu, orders, orderNo });
+      } return; }
+      case 'reset': this.past = []; this.reads.clear(); { const { settings, week, demo, menu } = s; this.state = Object.assign(newState(s.layout, { demo, now: demo ? undefined : s.now }), { settings, week, menu, bookings: demo ? [] : s.bookings }); } return;
     }
   }
 
@@ -134,7 +149,7 @@ export class Engine {
   private setLayout(raw: unknown, empty: boolean) {
     const l = cleanLayout(raw), s = this.state; if (!l) return;
     this.past = []; s.layout = l; s.history = [];
-    if (empty) { const { settings, week, bookings } = s; this.state = Object.assign(newState(l, { demo: s.demo, now: s.now }), { settings, week, bookings, speed: s.speed || 1, auto: s.auto }); return; }
+    if (empty) { const { settings, week, bookings, menu } = s; this.state = Object.assign(newState(l, { demo: s.demo, now: s.now }), { settings, week, bookings, menu, speed: s.speed || 1, auto: s.auto }); return; }
     /* En plein service, une table gardée conserve ses clients si elle a encore assez de places. */
     s.tables = l.tables.map((t) => { const old = this.table(t.id); return old && old.guests <= t.seats ? Object.assign(old, { seats: t.seats }) : newTable(t.id, t.seats); });
   }
@@ -192,7 +207,8 @@ export class Engine {
       }
       if (s.demo && s.auto && !t.manual) this.simulate(t, dt);
     }
-    if (s.demo && s.auto) this.arrivals();
+    if (s.demo && s.auto) { this.arrivals(); simulateOrders(s, (text, level, to) => this.notify(text, level, to)); }
+    purgeOrders(s);
     this.assignQueue();
   }
 
