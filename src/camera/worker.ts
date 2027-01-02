@@ -37,9 +37,9 @@ onmessage = async (e: MessageEvent<{ run: number; px: ArrayBuffer; w: number; h:
   const { run, px, w, h } = e.data, t = performance.now();
   try {
     const s = await ready, { input, scale } = prepare(new Uint8ClampedArray(px), w, h);
-    const done = (dets: Det[]) => send({ type: 'dets', run, ms: performance.now() - t, dets, gpu: !!gpu });
-    if (gpu) { try { return done(decode(await gpu(input), scale)); } catch { gpu = null; } }
-    const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', input.slice(), [1, 3, SIZE, SIZE]) }), dets = decode(out[s.outputNames[0]].data as Float32Array, scale);
-    const spent = performance.now() - t; done(dets); if (tried && dets.some((d) => d.s > 0.6)) { const g = tried; tried = null; void check(g, input, scale, dets, spent); }
+    const done = (raw: Float32Array, dets = decode(raw, scale)) => send({ type: 'dets', run, ms: performance.now() - t, dets, weak: decode(raw, scale, true), gpu: !!gpu });
+    if (gpu) { try { return done(await gpu(input)); } catch { gpu = null; } }
+    const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', input.slice(), [1, 3, SIZE, SIZE]) }), raw = out[s.outputNames[0]].data as Float32Array, dets = decode(raw, scale);
+    const spent = performance.now() - t; done(raw, dets); if (tried && dets.some((d) => d.s > 0.6)) { const g = tried; tried = null; void check(g, input, scale, dets, spent); }
   } catch (x) { send({ type: 'error', text: (x as Error).message }); }
 };

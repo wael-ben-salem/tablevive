@@ -33,7 +33,9 @@ export function lineView(s: State, code: string): LineView {
 }
 /** Attente moyenne avant le premier passage, table par table, de la plus oubliée à la mieux suivie. */
 export function forgotten(s: State) { return s.tables.flatMap((t) => { const b = s.stats.byTable[t.id]; return b?.n ? [{ id: t.id, n: b.n, late: b.late, wait: b.wait / b.n }] : []; }).sort((a, b) => b.wait - a.wait); }
-export interface Task { table: Table; rank: number; tone: 'red' | 'orange' | 'plain'; text: string; done: 'visit' | 'clean' | 'checked'; since: number; countdown: boolean }
+/** Durée à table et passages, table par table, pour les clients déjà repartis. */
+export function stays(s: State) { return s.tables.flatMap((t) => { const b = s.stats.byTable[t.id], n = b?.stays; return n ? [{ id: t.id, n, time: b.time / n, visits: b.visits / n, wait: b.n ? b.wait / b.n : null }] : []; }); }
+export interface Task { table: Table; rank: number; tone: 'red' | 'orange' | 'plain'; text: string; done: 'visit' | 'clean' | 'checked' | 'found'; since: number; countdown: boolean }
 export function tasks(s: State, label: Record<string, string>): Task[] {
   const out: Task[] = [];
   for (const t of s.tables) {
@@ -41,6 +43,7 @@ export function tasks(s: State, label: Record<string, string>): Task[] {
     if (late) out.push({ table: t, rank: 0, tone: 'red', text: t.escalated ? 'Responsable prévenu' : "Personne n'est passé", done: 'visit', since: t.since, countdown: true });
     else if (t.unhappy) out.push({ table: t, rank: 1, tone: 'red', text: 'Client déçu : allez le voir', done: 'visit', since: t.phaseAt, countdown: false });
     else if (t.call) out.push({ table: t, rank: 1, tone: 'red', text: label[t.call.kind] + (t.call.pay ? `, ${t.call.pay === 'carte' ? 'par carte' : 'en espèces'}` : '') + ((t.call.split ?? 1) > 1 ? `, en ${t.call.split} parts` : ''), done: 'visit', since: t.call.at, countdown: false });
+    else if (t.forgotten) out.push({ table: t, rank: 1, tone: 'red', text: `Objet oublié : ${t.forgotten}`, done: 'found', since: t.since, countdown: false });
     else if (t.check) out.push({ table: t, rank: 2, tone: 'orange', text: 'À vérifier : la caméra hésite', done: 'checked', since: t.since, countdown: false });
     else if (t.status === 'dirty') out.push({ table: t, rank: 3, tone: 'orange', text: 'À débarrasser', done: 'clean', since: t.since, countdown: false });
     else if (t.status === 'busy' && t.visitedAt == null) out.push({ table: t, rank: 4, tone: 'plain', text: 'Nouveaux clients', done: 'visit', since: t.since, countdown: true });

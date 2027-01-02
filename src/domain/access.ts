@@ -7,6 +7,6 @@ export function lineMay(a: Action, code: string): boolean { return (a.type === '
 export function guestView(s: State, table: number): State {
   return { ...s, tables: s.tables.filter((t) => t.id === table), queue: [], log: [], messages: [], bookings: [], history: [], week: [], stats: { revenue: 0, covers: 0, late: 0, turns: 0, waits: [], moods: { good: 0, ok: 0, bad: 0 }, byTable: {} }, layout: { ...s.layout, tables: s.layout.tables.filter((t) => t.id === table), items: [] } };
 }
-const TYPES = ['seat', 'visit', 'leave', 'clean', 'uncall', 'checked', 'claim', 'phase', 'call', 'feedback', 'queueAdd', 'queueLeave', 'coming', 'bookingAdd', 'bookingRemove', 'queueSeat', 'queueRemove', 'speed', 'auto', 'setting', 'week', 'layout', 'undo', 'reset'];
+const TYPES = ['seat', 'visit', 'leave', 'clean', 'uncall', 'checked', 'found', 'claim', 'phase', 'call', 'feedback', 'queueAdd', 'queueLeave', 'coming', 'bookingAdd', 'bookingRemove', 'queueSeat', 'queueRemove', 'speed', 'auto', 'setting', 'week', 'layout', 'undo', 'reset'];
 /** Filtre ce qui vient du réseau. Le moteur borne ensuite chaque valeur. `detect` a sa propre entrée, avec son jeton. */
 export function parseAction(raw: unknown): Action | null { const a = raw as Action | null; return a && typeof a === 'object' && TYPES.includes(a.type) ? a : null; }
