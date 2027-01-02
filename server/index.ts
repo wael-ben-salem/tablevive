@@ -5,6 +5,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { Fusion } from '../src/domain/fusion';
 import { Engine, newCode, newState, readyText, upgrade } from '../src/domain/engine';
 import { lineView } from '../src/domain/estimate';
 import { toE164 } from '../src/domain/phone';
@@ -46,6 +47,10 @@ function sendTo(w: WebSocket, c: Client) { if (w.readyState === 1) w.send(JSON.s
 const broadcast = () => { forget(); dirty = true; for (const [w, c] of clients) sendTo(w, c); };
 engine.onNotice = (notice) => { for (const [w, c] of clients) if (c.role === 'staff' && w.readyState === 1) w.send(JSON.stringify({ notice })); };
 
+/* Plusieurs caméras peuvent suivre la même salle. Une caméra qui se tait est signalée, sinon ses tables restent figées sans que personne le sache. */
+const fusion = new Fusion();
+setInterval(() => { for (const c of fusion.silent(Date.now())) engine.onNotice({ text: `${c.name} ne répond plus. Surveillez vous-même ${c.tables.length > 1 ? 'les tables' : 'la table'} ${c.tables.join(', ')}.`, level: 'alert' }); }, 5000).unref();
+
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml' };
 async function body(q: IncomingMessage) { let s = ''; for await (const c of q) { s += c; if (s.length > 1e5) throw new Error('trop long'); } return JSON.parse(s); }
 const http = createServer(async (q, r) => {
@@ -53,12 +58,12 @@ const http = createServer(async (q, r) => {
   if (url.pathname === '/api/health') return json(200, { app: 'suivi-tables', demo: DEMO });
   if (url.pathname === '/api/detections' && q.method === 'POST') {
     if (!same(q.headers.authorization, 'Bearer ' + TOKEN)) return json(401, { error: 'jeton caméra refusé' });
-    try { const b = await body(q); if (!Array.isArray(b?.tables)) return json(400, { error: 'attendu : { "tables": [{ "id", "guests", "plates", "confidence" }] }' }); engine.dispatch({ type: 'detect', tables: b.tables }); broadcast(); return json(200, { ok: true }); } catch { return json(400, { error: 'JSON illisible' }); }
+    try { const b = await body(q); if (!Array.isArray(b?.tables)) return json(400, { error: 'attendu : { "tables": [{ "id", "guests", "plates", "confidence" }] }' }); const fused = fusion.push(b.camera, b.tables, Date.now()); if (fused.length) { engine.dispatch({ type: 'detect', tables: fused }); broadcast(); } return json(200, { ok: true }); } catch { return json(400, { error: 'JSON illisible' }); }
   }
   /* Ce dont la page caméra a besoin, et rien d'autre : ni noms, ni file d'attente. */
   if (url.pathname === '/api/tables' && q.method === 'GET') {
     if (!same(q.headers.authorization, 'Bearer ' + TOKEN)) return json(401, { error: 'jeton caméra refusé' });
-    const { tables, queue } = engine.state; return json(200, { tables: tables.map((t) => ({ id: t.id, seats: t.seats, status: t.status, guests: t.guests, held: queue.find((p) => p.id === t.heldFor)?.size ?? null, check: t.check })) });
+    const { tables, queue } = engine.state; return json(200, { cameras: fusion.list(Date.now()), tables: tables.map((t) => ({ id: t.id, seats: t.seats, status: t.status, guests: t.guests, held: queue.find((p) => p.id === t.heldFor)?.size ?? null, check: t.check })) });
   }
   if (url.pathname.startsWith('/api/')) return json(404, { error: 'inconnu' });
   let f: string; try { f = normalize(join(DIST, decodeURIComponent(url.pathname))); } catch { return json(400, { error: 'adresse illisible' }); }

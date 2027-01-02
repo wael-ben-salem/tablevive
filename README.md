@@ -49,6 +49,7 @@ src/domain/    règles du service, sans React ni réseau
   estimate.ts    table qui se libère en premier, attente, tâches
   layout.ts      plan du restaurant et modèles
   paths.ts       circulation entre les tables
+  fusion.ts      plusieurs caméras réunies sur un seul plan
   checks.ts      vérifications du plan et champ de la caméra
   phone.ts       numéros de mobile et alphabet des SMS
   access.ts      ce qu'un client a le droit de voir et de faire
@@ -143,6 +144,8 @@ npm start
 
 Une vidéo peut servir d'essai : rien n'est envoyé tant que « Envoyer à TableVive » n'est pas coché.
 
+**Plusieurs caméras.** « Ajouter une caméra » ouvre une nouvelle fenêtre : choisissez-y l'autre caméra, donnez-lui un nom et indiquez ses tables. Toutes alimentent le même plan. Une table vue par deux caméras n'est comptée qu'une fois, avec celle qui voit le plus de clients. Si une caméra se tait pendant 45 secondes, l'équipe est prévenue avec la liste de ses tables. Gardez les fenêtres visibles côte à côte, et prévoyez un ordinateur solide : chaque caméra lance sa propre analyse.
+
 - Une lecture part toutes les 5 secondes. Il en faut 3 identiques de suite pour installer des clients, 6 pour constater un départ ou une table propre.
 - Sous 0,6 de confiance, la table passe « à vérifier ». Une table cachée par un passant n'est pas envoyée.
 - La caméra ne valide jamais le passage d'un serveur : elle peut le confondre avec un client. Seul le bouton « C'est fait » arrête l'alerte.
@@ -158,6 +161,8 @@ curl -X POST http://localhost:8787/api/detections \
   -H "Authorization: Bearer $CAMERA_TOKEN" \
   -d '{"tables":[{"id":4,"guests":2,"plates":0,"confidence":0.9}]}'
 ```
+
+`camera` est facultatif : `{"id":"bar","name":"Bar"}` distingue plusieurs caméras.
 
 `left` est facultatif : la liste des objets vus près de la table, parmi « sac », « parapluie », « ordinateur » et « téléphone ».
 
